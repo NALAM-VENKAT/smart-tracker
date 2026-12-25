@@ -1,0 +1,108 @@
+"""Shared helpers: event bus, money formatting, spending series, opening shortcuts."""
+import os
+from datetime import date, timedelta
+from pathlib import Path
+
+from PySide6.QtCore import QFileInfo, QObject, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QFileIconProvider, QMessageBox
+
+import icons
+from theme import C
+
+
+class Bus(QObject):
+    data_changed = Signal()
+    settings_changed = Signal()
+
+
+bus = Bus()
+
+
+def money(db, v):
+    sign = "-" if v < 0 else ""
+    return f"{sign}{db.get('currency')}{abs(v):,.2f}"
+
+
+def money_short(db, v):
+    cur = db.get("currency")
+    if v >= 10000:
+        return f"{cur}{v / 1000:,.0f}k"
+    return f"{cur}{v:,.0f}"
+
+
+def week_series(db, today=None):
+    """Mon..Sun of the current week: values, labels, tooltips, index of today."""
+    today = today or date.today()
+    start = today - timedelta(days=today.weekday())
+    days = [start + timedelta(days=i) for i in range(7)]
+    totals = db.spend_by_day(days[0].isoformat(), days[-1].isoformat())
+    return ([totals.get(d.isoformat(), 0) for d in days], [d.strftime("%a")[:2] for d in days],
+            [d.strftime("%A, %d %b") for d in days], today.weekday())
+
+
+def month_series(db, month=None, today=None):
+    import calendar
+    today = today or date.today()
+    month = month or today.strftime("%Y-%m")
+    y, m = map(int, month.split("-"))
+    n = calendar.monthrange(y, m)[1]
+    days = [date(y, m, d) for d in range(1, n + 1)]
+    totals = db.spend_by_day(days[0].isoformat(), days[-1].isoformat())
+    labels = [str(d.day) if d.day in (1, 8, 15, 22, 29) else "" for d in days]
+    hi = today.day - 1 if (today.year, today.month) == (y, m) else None
+    return ([totals.get(d.isoformat(), 0) for d in days], labels, [d.strftime("%A, %d %b") for d in days], hi)
+
+
+def is_url(target):
+    t = target.strip().lower()
+    return t.startswith(("http://", "https://", "www.", "mailto:"))
+
+
+def open_target(parent, target):
+    """Open a file, folder, app or URL. Returns True on success."""
+    target = target.strip()
+    try:
+        if is_url(target):
+            url = target if "://" in target or target.lower().startswith("mailto:") else "https://" + target
+            return QDesktopServices.openUrl(QUrl(url))
+        if not os.path.exists(target):
+            raise FileNotFoundError("The file or folder no longer exists.")
+        os.startfile(target)
+        return True
+    except Exception as e:  # noqa: BLE001
+        QMessageBox.warning(parent, "Couldn't open shortcut",
+                            f"{target}\n\n{e}\nEdit the shortcut to point to the new location.")
+        return False
+
+
+_provider = None
+
+
+def shortcut_kind(target):
+    if is_url(target):
+        return "globe"
+    if os.path.isdir(target):
+        return "folder"
+    if target.lower().endswith((".exe", ".lnk", ".url", ".bat", ".cmd")):
+        return "app"
+    return "file"
+
+
+def shortcut_icon(row, size=18):
+    """Monochrome icon by type; real program icons are kept for apps."""
+    global _provider
+    kind = shortcut_kind(row["target"])
+    if kind == "app" and os.path.exists(row["target"]):
+        _provider = _provider or QFileIconProvider()
+        return _provider.icon(QFileInfo(row["target"]))
+    return icons.icon(kind, C["text"], size, C["strong"])
+
+
+def default_name(target):
+    t = target.strip().rstrip("/\\")
+    if is_url(t):
+        host = t.split("://", 1)[-1].split("/")[0]
+        return host.removeprefix("www.") or t
+    p = Path(t)
+    return (p.stem if p.suffix.lower() in (".lnk", ".exe", ".url") else p.name) or t

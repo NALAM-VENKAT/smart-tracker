@@ -1,0 +1,263 @@
+import os
+
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLineEdit,
+                               QListView, QListWidget, QListWidgetItem, QMenu, QMessageBox, QSizePolicy, QVBoxLayout,
+                               QWidget)
+
+import icons
+from common import bus, default_name, is_url, open_target, shortcut_icon
+from components import Segmented, dialog_buttons, label, text_button
+from theme import C
+
+
+KINDS = ["Website", "File or app", "Folder"]
+PLACEHOLDERS = ["youtube.com or https://mail.google.com", r"C:\Users\you\Documents\report.xlsx",
+                r"C:\Users\you\Downloads"]
+HINTS = ["Paste any web address. https:// is added for you if it's missing.",
+         "Choose a document or a program (.exe or shortcut).", "Choose a folder to open in File Explorer."]
+
+
+def normalize_url(text):
+    t = text.strip()
+    if not t:
+        return t
+    if "://" not in t and not t.lower().startswith("mailto:"):
+        t = "https://" + t
+    return t
+
+
+class ShortcutDialog(QDialog):
+    def __init__(self, db, row=None, target="", group="General", parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Edit shortcut" if row else "New shortcut")
+        self.setMinimumWidth(520)
+        start = target or (row["target"] if row else "")
+        kind = 0 if (not start or is_url(start)) else (2 if os.path.isdir(start) else 1)
+
+        self.kind = Segmented(KINDS, kind)
+        self.kind.changed.connect(self._sync)
+        self.kind.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.target = QLineEdit(start)
+        self.browse = text_button("Choose")
+        self.browse.clicked.connect(self._pick)
+        trow = QHBoxLayout()
+        trow.setSpacing(6)
+        trow.addWidget(self.target, 1)
+        trow.addWidget(self.browse)
+        self.hint = label("", "caption", True)
+        self.error = label("", "strong")
+        self.error.setStyleSheet("font-size:9pt")
+        self.error.hide()
+
+        self.name = QLineEdit(row["name"] if row else "")
+        self.name.setPlaceholderText("Optional, uses the site or file name")
+        self.group = QComboBox()
+        self.group.setEditable(True)
+        self.group.addItems(sorted(set(db.shortcut_groups()) | {"General", "Work", "Personal"}))
+        self.group.setCurrentText(row["group_name"] if row else group)
+        self.pinned = QCheckBox("Pin to the widget and Overview")
+        self.pinned.setChecked(bool(row["pinned"]) if row else True)
+
+        tcol = QVBoxLayout()
+        tcol.setSpacing(6)
+        tcol.addLayout(trow)
+        tcol.addWidget(self.hint)
+        tcol.addWidget(self.error)
+        form = QFormLayout()
+        form.setVerticalSpacing(12)
+        form.setHorizontalSpacing(16)
+        form.addRow("Type", self.kind)
+        form.addRow("Opens", tcol)
+        form.addRow("Name", self.name)
+        form.addRow("Group", self.group)
+        form.addRow("", self.pinned)
+        bb = dialog_buttons(self, "Save" if row else "Add shortcut")
+        bb.accepted.connect(self._ok)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(22, 20, 22, 18)
+        lay.setSpacing(18)
+        lay.addLayout(form)
+        lay.addWidget(bb)
+        self._sync()
+        self.target.setFocus()
+
+    def _sync(self, *_):
+        k = self.kind.index
+        self.target.setPlaceholderText(PLACEHOLDERS[k])
+        self.hint.setText(HINTS[k])
+        self.browse.setVisible(k != 0)
+        self.error.hide()
+
+    def _pick(self):
+        if self.kind.index == 2:
+            p = QFileDialog.getExistingDirectory(self, "Choose a folder")
+        else:
+            p, _ = QFileDialog.getOpenFileName(self, "Choose a file or program")
+        if p:
+            self.target.setText(p.replace("/", "\\"))
+
+    def _ok(self):
+        t = self.target.text().strip()
+        msg = ""
+        if not t:
+            msg = "Enter a web address." if self.kind.index == 0 else "Choose what this shortcut opens."
+        elif self.kind.index == 0:
+            host = normalize_url(t).split("://", 1)[-1].split("/")[0]
+            if "." not in host and not host.startswith("localhost") and not t.lower().startswith("mailto:"):
+                msg = "That doesn't look like a web address. Try something like youtube.com."
+            else:
+                self.target.setText(normalize_url(t))
+        elif not os.path.exists(t):
+            msg = "Nothing exists at that location. Use Choose to pick it."
+        if msg:
+            self.error.setText(msg)
+            self.error.show()
+            self.target.setFocus()
+            return
+        self.accept()
+
+    def values(self):
+        t = self.target.text().strip()
+        return (self.name.text().strip() or default_name(t), t,
+                self.group.currentText().strip() or "General", int(self.pinned.isChecked()))
+
+
+class ShortcutList(QListWidget):
+    launched = Signal(object)
+    dropped = Signal(list)
+
+    def __init__(self):
+        super().__init__()
+        self.setViewMode(QListView.IconMode)
+        self.setIconSize(QSize(26, 26))
+        self.setGridSize(QSize(132, 92))
+        self.setResizeMode(QListView.Adjust)
+        self.setMovement(QListView.Static)
+        self.setWordWrap(True)
+        self.setUniformItemSizes(True)
+        self.setAcceptDrops(True)
+        self.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.setCursor(Qt.PointingHandCursor)
+
+    def mouseReleaseEvent(self, e):
+        item = self.itemAt(e.position().toPoint())
+        super().mouseReleaseEvent(e)
+        if item and e.button() == Qt.LeftButton:
+            self.launched.emit(item)
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls():
+            e.acceptProposedAction()
+
+    dragMoveEvent = dragEnterEvent
+
+    def dropEvent(self, e):
+        out = [u.toLocalFile().replace("/", "\\") if u.isLocalFile() else u.toString() for u in e.mimeData().urls()]
+        if out:
+            self.dropped.emit(out)
+            e.acceptProposedAction()
+
+
+class ShortcutsPage(QWidget):
+    def __init__(self, db):
+        super().__init__()
+        self.db = db
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Search")
+        self.search.addAction(icons.icon("search", C["faint"], 16), QLineEdit.LeadingPosition)
+        self.search.setMaximumWidth(260)
+        self.group = QComboBox()
+        self.group.setMinimumWidth(140)
+        add = text_button("Add shortcut", "plus", primary=True)
+        add.clicked.connect(self.add)
+        top = QHBoxLayout()
+        top.setSpacing(8)
+        top.addWidget(label("Shortcuts", "pageTitle"))
+        top.addStretch(1)
+        top.addWidget(self.search)
+        top.addWidget(self.group)
+        top.addWidget(add)
+
+        self.list = ShortcutList()
+        self.list.launched.connect(lambda it: open_target(self, it.data(Qt.UserRole)["target"]))
+        self.list.dropped.connect(self.on_drop)
+        self.list.customContextMenuRequested.connect(self.menu)
+        self.empty = label("Add the files, folders and sites you open every day. "
+                           "You can also drag them onto this page.", "muted", True)
+        hint = label("Click to open. Right-click to edit, pin or delete. Drag files, folders or links here to add them.",
+                     "caption")
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(32, 26, 32, 20)
+        lay.setSpacing(14)
+        lay.addLayout(top)
+        lay.addWidget(self.empty)
+        lay.addWidget(self.list, 1)
+        lay.addWidget(hint)
+
+        self.search.textChanged.connect(self.refresh)
+        self.group.currentIndexChanged.connect(self.refresh)
+        bus.data_changed.connect(self.refresh)
+        self.refresh()
+
+    def refresh(self):
+        cur = self.group.currentText()
+        self.group.blockSignals(True)
+        self.group.clear()
+        self.group.addItem("All groups")
+        self.group.addItems(self.db.shortcut_groups())
+        self.group.setCurrentIndex(max(self.group.findText(cur), 0))
+        self.group.blockSignals(False)
+        grp = self.group.currentText() if self.group.currentIndex() > 0 else None
+        self.list.clear()
+        rows = self.db.shortcuts(grp, self.search.text().strip())
+        for r in rows:
+            it = QListWidgetItem(shortcut_icon(r, 26), r["name"])
+            it.setData(Qt.UserRole, dict(r))
+            it.setTextAlignment(Qt.AlignHCenter | Qt.AlignTop)
+            it.setToolTip(f"{r['target']}\n{r['group_name']}{', pinned' if r['pinned'] else ''}")
+            it.setSizeHint(QSize(124, 86))
+            self.list.addItem(it)
+        self.empty.setVisible(not rows and not self.search.text())
+
+    def _current_group(self):
+        return self.group.currentText() if self.group.currentIndex() > 0 else "General"
+
+    def add(self):
+        d = ShortcutDialog(self.db, group=self._current_group(), parent=self)
+        if d.exec():
+            self.db.add_shortcut(*d.values())
+            bus.data_changed.emit()
+
+    def on_drop(self, targets):
+        for t in targets:
+            self.db.add_shortcut(default_name(t), t, self._current_group(), 0)
+        bus.data_changed.emit()
+
+    def menu(self, pos):
+        it = self.list.itemAt(pos)
+        if not it:
+            return
+        r = it.data(Qt.UserRole)
+        m = QMenu(self)
+        a_open = m.addAction(icons.icon("expand", C["muted"], 14), "Open")
+        a_pin = m.addAction(icons.icon("dot", C["muted"], 14), "Unpin" if r["pinned"] else "Pin to widget")
+        a_edit = m.addAction(icons.icon("edit", C["muted"], 14), "Edit")
+        m.addSeparator()
+        a_del = m.addAction(icons.icon("trash", C["muted"], 14), "Delete")
+        act = m.exec(self.list.viewport().mapToGlobal(pos))
+        if act == a_open:
+            open_target(self, r["target"])
+        elif act == a_pin:
+            self.db.update_shortcut(r["id"], r["name"], r["target"], r["group_name"], 0 if r["pinned"] else 1)
+            bus.data_changed.emit()
+        elif act == a_edit:
+            d = ShortcutDialog(self.db, row=r, parent=self)
+            if d.exec():
+                self.db.update_shortcut(r["id"], *d.values())
+                bus.data_changed.emit()
+        elif act == a_del:
+            if QMessageBox.question(self, "Delete shortcut", f"Delete “{r['name']}”?") == QMessageBox.Yes:
+                self.db.delete_shortcut(r["id"])
+                bus.data_changed.emit()
