@@ -42,6 +42,10 @@ def _draw(p, name, color):
             _poly(p, (4, y), (kx - 2.2, y))
             _poly(p, (kx + 2.2, y), (20, y))
             p.drawEllipse(QPointF(kx, y), 2.2, 2.2)
+    elif name == "timer":
+        p.drawEllipse(QPointF(12, 13.5), 7, 7)
+        _poly(p, (12, 9.8), (12, 13.5), (14.4, 15))
+        _poly(p, (9.8, 3.5), (14.2, 3.5))
     elif name == "plus":
         _poly(p, (12, 5.5), (12, 18.5))
         _poly(p, (5.5, 12), (18.5, 12))

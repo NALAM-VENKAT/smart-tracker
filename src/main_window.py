@@ -10,9 +10,11 @@ from page_settings import SettingsPage
 from page_shortcuts import ShortcutsPage
 from page_todo import TodoPage
 from theme import C
+from timers import TimersPage
+from transitions import cross_fade
 
 PAGES = [("Overview", "home", HomePage), ("Expenses", "card", ExpensesPage), ("Tasks", "tasks", TodoPage),
-         ("Shortcuts", "link", ShortcutsPage), ("Settings", "settings", SettingsPage)]
+         ("Timers", "timer", TimersPage), ("Shortcuts", "link", ShortcutsPage), ("Settings", "settings", SettingsPage)]
 
 
 class MainWindow(QMainWindow):
@@ -41,7 +43,7 @@ class MainWindow(QMainWindow):
         for name, ic, cls in PAGES:
             self.nav.addItem(QListWidgetItem(icons.icon(ic, C["muted"], 18, C["strong"]), name))
             self.stack.addWidget(cls(db))
-        self.nav.currentRowChanged.connect(self.stack.setCurrentIndex)
+        self.nav.currentRowChanged.connect(lambda i: cross_fade(self.stack, lambda: self.stack.setCurrentIndex(i)))
         self.nav.setCurrentRow(0)
         hint = label("Ctrl+Alt+T shows or hides the floating widget", "caption", True)
         sl = QVBoxLayout(side)

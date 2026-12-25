@@ -18,10 +18,10 @@ def set_autostart(enabled):
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
         if enabled:
             if getattr(sys, "frozen", False):
-                cmd = f'"{sys.executable}"'
+                cmd = f'"{sys.executable}" --tray'
             else:
                 py = sys.executable.replace("python.exe", "pythonw.exe")
-                cmd = f'"{py}" "{os.path.abspath(sys.argv[0])}"'
+                cmd = f'"{py}" "{os.path.abspath(sys.argv[0])}" --tray'
             winreg.SetValueEx(k, APP_NAME, 0, winreg.REG_SZ, cmd)
         else:
             try:
@@ -110,6 +110,7 @@ class SettingsPage(QWidget):
         head.setSpacing(3)
         head.addWidget(label("Your data", "section"))
         head.addWidget(label("Everything is stored on this PC only.", "caption", True))
+        head.addStretch(1)
         g.addLayout(head, 0, 0, 2, 1)
         g.addWidget(brw, 0, 1, 1, 2, Qt.AlignLeft)
         g.addWidget(path, 1, 1, 1, 2, Qt.AlignLeft)
@@ -147,14 +148,38 @@ class SettingsPage(QWidget):
         p, _ = QFileDialog.getOpenFileName(self, "Restore from backup", "", "Smart Tracker backup (*.db)")
         if not p:
             return
-        if QMessageBox.question(self, "Restore backup", "Restoring replaces all current expenses, tasks and "
-                                "shortcuts with the backup. Restore now?") != QMessageBox.Yes:
+        if QMessageBox.question(self, "Restore backup", "Restoring replaces all current expenses, income, tasks "
+                                "and shortcuts with the backup. Restore now?") != QMessageBox.Yes:
             return
         try:
-            self.db.restore(p)
+            safety = self.restore_from(p)
         except Exception as e:  # noqa: BLE001
             QMessageBox.warning(self, "Couldn't restore", str(e))
             return
+        QMessageBox.information(self, "Restored", "Your data was restored from the backup.\n\n"
+                                f"What you had before was saved to\n{safety}")
+
+    def restore_from(self, path):
+        """Restore a backup, keeping a copy of the current data first. Returns where that copy is."""
+        safety = self.db.path.with_name(f"before-restore-{datetime.now():%Y-%m-%d-%H%M%S}.db")
+        self.db.backup(safety)
+        autostart = self.db.get("autostart")  # belongs to this PC, not to the backup
+        self.db.restore(path)
+        self.db.set("autostart", autostart)
+        self.load()
         bus.data_changed.emit()
         bus.settings_changed.emit()
-        QMessageBox.information(self, "Restored", "Your data was restored from the backup.")
+        return safety
+
+    def load(self):
+        """Show the stored settings without saving them back."""
+        widgets = (self.currency, self.opacity, self.locked, self.autostart)
+        for w in widgets:
+            w.blockSignals(True)
+        self.currency.setText(self.db.get("currency"))
+        self.opacity.setValue(int(self.db.get("opacity")))
+        self.op_val.setText(f"{self.opacity.value()}%")
+        self.locked.setChecked(self.db.get("widget_locked") == "1")
+        self.autostart.setChecked(self.db.get("autostart") == "1")
+        for w in widgets:
+            w.blockSignals(False)

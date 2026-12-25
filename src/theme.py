@@ -82,12 +82,15 @@ QFrame#sidebar{background:@bg;border-right:1px solid @line}
 
 QFrame#panel{background:@bg;border:1px solid @line;border-radius:10px}
 QFrame#rule{background:@line;border:none;min-height:1px;max-height:1px}
-QWidget#taskRow{background:transparent;border-radius:6px}
+QFrame#vrule{background:@line;border:none;min-width:1px;max-width:1px}
+QWidget#taskRow{background:transparent;border-bottom:1px solid @hover}
 QWidget#taskRow:hover{background:@raised}
 
 QListWidget{background:@bg;border:none;outline:0}
 QListWidget::item{border-radius:8px;padding:6px;color:@text}
 QListWidget::item:hover{background:@raised}
+QListWidget#tiles::item{background:@raised;border:1px solid @line;margin:0 10px 10px 0;padding:12px 6px 6px}
+QListWidget#tiles::item:hover{background:@hover;border-color:@line2}
 QListWidget::item:selected{background:@hover;color:@strong}
 
 QTableWidget{background:@bg;border:none;outline:0;gridline-color:transparent}
@@ -96,7 +99,7 @@ QTableWidget::item:hover{background:@raised}
 QTableWidget::item:selected{background:@hover;color:@strong}
 QHeaderView{background:@bg}
 QHeaderView::section{background:@bg;color:@muted;border:none;border-bottom:1px solid @line;
-  padding:8px 10px;font-size:9pt}
+  padding:8px 13px;font-size:9pt}
 
 QScrollArea{border:none;background:transparent}
 QScrollBar:vertical{background:transparent;width:8px;margin:2px}

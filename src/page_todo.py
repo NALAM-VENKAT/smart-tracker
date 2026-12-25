@@ -5,9 +5,10 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDateEdit, QDialog, QFormLa
                                QMessageBox, QTextEdit, QTimeEdit, QVBoxLayout, QWidget)
 
 import icons
-from common import bus
+from common import bus, toggle_task
 from components import Segmented, TaskList, dialog_buttons, label, text_button
 from theme import C
+from transitions import cross_fade
 
 PRIORITIES = [("Low", 0), ("Normal", 1), ("High", 2)]
 REPEATS = [("Doesn't repeat", ""), ("Every day", "daily"), ("Every week", "weekly"), ("Every month", "monthly")]
@@ -152,7 +153,7 @@ class TodoPage(QWidget):
         super().__init__()
         self.db = db
         self.view = Segmented([n for n, _ in self.VIEWS])
-        self.view.changed.connect(lambda _: self.refresh())
+        self.view.changed.connect(lambda _: cross_fade(self.list, self.refresh))
         self.listf = QComboBox()
         self.listf.setMinimumWidth(140)
         top = QHBoxLayout()
@@ -209,8 +210,7 @@ class TodoPage(QWidget):
         self.count.setText(f"{n} completed" if view == "completed" else f"{n} open" if n else "")
 
     def on_toggle(self, tid, done):
-        self.db.set_done(tid, done)
-        bus.data_changed.emit()
+        toggle_task(self.db, tid, done)
 
     def quick_add(self):
         t = self.quick.text().strip()

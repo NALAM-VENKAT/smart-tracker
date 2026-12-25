@@ -129,9 +129,10 @@ class ShortcutList(QListWidget):
 
     def __init__(self):
         super().__init__()
+        self.setObjectName("tiles")
         self.setViewMode(QListView.IconMode)
         self.setIconSize(QSize(26, 26))
-        self.setGridSize(QSize(132, 92))
+        self.setGridSize(QSize(142, 100))
         self.setResizeMode(QListView.Adjust)
         self.setMovement(QListView.Static)
         self.setWordWrap(True)
@@ -217,7 +218,7 @@ class ShortcutsPage(QWidget):
             it.setData(Qt.UserRole, dict(r))
             it.setTextAlignment(Qt.AlignHCenter | Qt.AlignTop)
             it.setToolTip(f"{r['target']}\n{r['group_name']}{', pinned' if r['pinned'] else ''}")
-            it.setSizeHint(QSize(124, 86))
+            it.setSizeHint(QSize(142, 100))
             self.list.addItem(it)
         self.empty.setVisible(not rows and not self.search.text())
 

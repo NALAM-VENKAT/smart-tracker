@@ -1,9 +1,10 @@
+import calendar
 from datetime import date, timedelta
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
-from common import bus, money, month_series, open_target, shortcut_icon, week_series
+from common import bus, money, month_series, open_target, shortcut_icon, toggle_task, week_series
 from components import BarChart, Segmented, TaskList, clear_layout, label, rule
 from page_expenses import month_add
 from page_todo import edit_task, task_menu
@@ -80,7 +81,16 @@ class HomePage(QWidget):
         self.sc_grid.setHorizontalSpacing(8)
         self.sc_grid.setVerticalSpacing(8)
 
-        lay = QVBoxLayout(self)
+        page = QWidget()
+        scroll = QScrollArea()  # scrolls when the window is short
+        scroll.setWidget(page)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(scroll)
+
+        lay = QVBoxLayout(page)
         lay.setContentsMargins(32, 26, 32, 24)
         lay.setSpacing(0)
         lay.addWidget(self.title)
@@ -106,8 +116,7 @@ class HomePage(QWidget):
         super().showEvent(e)
 
     def on_toggle(self, tid, done):
-        self.db.set_done(tid, done)
-        bus.data_changed.emit()
+        toggle_task(self.db, tid, done)
 
     def refresh(self):
         db = self.db
@@ -122,9 +131,17 @@ class HomePage(QWidget):
         self.f_week.value.setText(money(db, wk))
         self.f_week.note.setText(self._compare(wk, last_wk, "this point last week"))
         month = today.strftime("%Y-%m")
-        mt, pm = db.month_total(month), db.month_total(month_add(month, -1))
-        self.f_month.value.setText(money(db, mt))
-        self.f_month.note.setText(self._compare(mt, pm, "last month") if pm else "")
+        self.f_month.value.setText(money(db, db.month_total(month)))
+        # compare like with like: up to the same day last month (all of it on the last day of this month)
+        prev = month_add(month, -1)
+        last_day = calendar.monthrange(today.year, today.month)[1]
+        py, pm = map(int, prev.split("-"))
+        prev_end = calendar.monthrange(py, pm)[1]
+        if today.day < last_day:
+            prev_end = min(today.day, prev_end)
+        so_far = db.range_total(f"{month}-01", today.isoformat())
+        before = db.range_total(f"{prev}-01", f"{prev}-{prev_end:02d}")
+        self.f_month.note.setText(self._compare(so_far, before, "this point last month"))
 
         rows = db.tasks_for_widget()
         self.task_count.setText(f"{len(rows)} open" if rows else "")
@@ -159,10 +176,10 @@ class HomePage(QWidget):
         db = self.db
         if self.range.index == 0:
             vals, labs, tips, hi = week_series(db)
-            note = f"Total this week {money(db, sum(vals))}, daily average {money(db, sum(vals) / 7)}"
+            note = f"Total this week {money(db, sum(vals))}, daily average {money(db, sum(vals[:hi + 1]) / (hi + 1))}"
         else:
             vals, labs, tips, hi = month_series(db)
             days = (hi + 1) if hi is not None else len(vals)
-            note = f"Total this month {money(db, sum(vals))}, daily average {money(db, sum(vals) / max(days, 1))}"
+            note = f"Total this month {money(db, sum(vals))}, daily average {money(db, sum(vals[:days]) / days)}"
         self.chart.set_data(vals, labs, tips, hi, lambda v: money(db, v))
         self.chart_note.setText(note)

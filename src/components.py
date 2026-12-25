@@ -1,10 +1,11 @@
 """Reusable UI pieces: check button, task rows, bar chart, segmented toggle."""
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
-from PySide6.QtWidgets import (QAbstractButton, QDialogButtonBox, QFrame, QHBoxLayout, QLabel, QPushButton,
+from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QDoubleSpinBox, QDialogButtonBox, QFrame, QHBoxLayout, QLabel, QPushButton,
                                QScrollArea, QSizePolicy, QToolTip, QVBoxLayout, QWidget)
 
 import icons
+import transitions
 from theme import C, font
 
 
@@ -65,6 +66,16 @@ def clear_layout(layout):
             item.widget().deleteLater()
         elif item.layout():
             clear_layout(item.layout())
+
+
+def money_spin(db):
+    s = QDoubleSpinBox()
+    s.setRange(0, 1e9)
+    s.setDecimals(2)
+    s.setPrefix(db.get("currency") + " ")
+    s.setButtonSymbols(QAbstractSpinBox.NoButtons)
+    s.setGroupSeparatorShown(True)
+    return s
 
 
 # ---------- round check button
@@ -183,8 +194,7 @@ class TaskRow(QWidget):
 
     def _on_toggle(self, on):
         self._style_title(on)
-        # let the check animation register before the row disappears from the list
-        QTimer.singleShot(380, lambda: self.toggled.emit(self.task_id, on))
+        self.toggled.emit(self.task_id, on)
 
     def mouseReleaseEvent(self, e):
         if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
@@ -249,6 +259,7 @@ class BarChart(QWidget):
         self.fmt = lambda v: f"{v:,.2f}"
         self._bars = []
         self._hover = None
+        self._heights, self._anim = [], None  # bar heights as drawn, 0..1 of the tallest
 
     def set_data(self, values, labels, tips=None, highlight=None, fmt=None):
         self.values, self.labels = list(values), list(labels)
@@ -256,6 +267,21 @@ class BarChart(QWidget):
         self.highlight = highlight
         if fmt:
             self.fmt = fmt
+        top = max(self.values, default=0) or 1
+        goal = [max(0, v) / top for v in self.values]
+        if self._anim:
+            self._anim.stop()
+            self._anim = None
+        start = self._heights if len(self._heights) == len(goal) else [0.0] * len(goal)
+        if start == goal or not transitions.ENABLED:
+            self._heights = goal
+        else:
+            def step(t):
+                self._heights = [a + (b - a) * t for a, b in zip(start, goal)]
+                self.update()
+
+            self._heights = list(start)
+            self._anim = transitions.animation(self, 320, step)
         self.update()
 
     def paintEvent(self, _):
@@ -274,6 +300,7 @@ class BarChart(QWidget):
         # top reference line with the max value
         p.setPen(QPen(QColor(C["hover"]), 1, Qt.DashLine))
         p.drawLine(QPointF(left, top + .5), QPointF(w - right, top + .5))
+        p.drawLine(QPointF(left, top + ch / 2 + .5), QPointF(w - right, top + ch / 2 + .5))
         small = QFont(font(8))
         p.setFont(small)
         if max(self.values) > 0:
@@ -283,7 +310,8 @@ class BarChart(QWidget):
         bw = max(2.0, min(26.0, slot * (0.58 if n <= 12 else 0.62)))
         for i, v in enumerate(self.values):
             x = left + slot * i + (slot - bw) / 2
-            bh = 0 if v <= 0 else max(2.0, ch * v / vmax)
+            level = self._heights[i] if i < len(self._heights) else 0
+            bh = 0 if level <= 0 else max(2.0, ch * level)
             rect = QRectF(x, top + ch - bh, bw, bh)
             self._bars.append(QRectF(left + slot * i, top, slot, ch + bottom))
             col = C["strong"] if i == self.highlight else (C["muted"] if i == self._hover else C["bar"])

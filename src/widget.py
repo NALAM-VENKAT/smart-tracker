@@ -1,17 +1,22 @@
-"""The always-on-top floating widget: tasks, a week/month spending chart, quick expense and shortcuts."""
+"""The always-on-top floating widget: tasks, a timer/stopwatch/spending section, quick expense and shortcuts."""
 from datetime import date, timedelta
 
-from PySide6.QtCore import QPoint, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen
-from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QLayout, QLineEdit, QPushButton, QVBoxLayout,
-                               QWidget)
+from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen, QPixmap, QRegion
+from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QLayout, QLineEdit,
+                               QPushButton, QVBoxLayout, QWidget)
 
 import icons
-from common import bus, money, month_series, open_target, shortcut_icon, week_series
-from components import BarChart, Segmented, TaskList, clear_layout, icon_button, label, rule
+from common import bus, money, month_series, open_target, parse_amount, shortcut_icon, toggle_task, week_series
+from components import BarChart, TaskList, clear_layout, icon_button, label, rule, text_button
+from income import add_income
+from morph import Morph
 from theme import C, family
+import transitions
+from timers import PomodoroView, StopwatchView
 
 WIDTH = 340
+PANELS = [("Timer (Pomodoro)", "pomodoro"), ("Stopwatch", "stopwatch"), ("Amount used", "amount")]
 
 
 class FloatingWidget(QWidget):
@@ -25,6 +30,9 @@ class FloatingWidget(QWidget):
         self.setObjectName("floatRoot")
         self.setWindowTitle("Smart Tracker")
         self._drag = None
+        self._closing = False
+        self._bare = False  # leaves the frame out while taking a picture
+        self.morph = Morph(self)
         self.collapsed = db.get("widget_collapsed") == "1"
 
         # header
@@ -61,13 +69,18 @@ class FloatingWidget(QWidget):
         self.task_in.addAction(icons.icon("plus", C["faint"], 14), QLineEdit.LeadingPosition)
         self.task_in.returnPressed.connect(self.add_task)
 
-        # spending chart
-        self.range = Segmented(["Week", "Month"], int(db.get("widget_range") or 0))
-        self.range.changed.connect(self.on_range)
+        # one section at a time: Pomodoro, stopwatch or spending
+        self.panel = QComboBox()
+        for name, key in PANELS:
+            self.panel.addItem(name, key)
+        self.panel.activated.connect(self.on_panel)
+        self.range = QComboBox()
+        self.range.addItems(["Weekly", "Monthly"])
+        self.range.activated.connect(self.on_range)
         sh = QHBoxLayout()
-        sh.addWidget(label("Spending", "section"))
-        sh.addStretch(1)
-        sh.addWidget(self.range)
+        sh.setSpacing(6)
+        sh.addWidget(self.panel, 3)
+        sh.addWidget(self.range, 2)
         self.spend_total = label("", "figureSm")
         self.spend_note = label("", "caption")
         figs = QHBoxLayout()
@@ -76,6 +89,20 @@ class FloatingWidget(QWidget):
         figs.addWidget(self.spend_note, 0, Qt.AlignBottom)
         figs.addStretch(1)
         self.chart = BarChart(96)
+        spend = QWidget()
+        spl = QVBoxLayout(spend)
+        spl.setContentsMargins(0, 0, 0, 0)
+        spl.setSpacing(8)
+        spl.addLayout(figs)
+        self.balance = label("", "caption")
+        more = text_button("Add income", ghost=True)
+        more.clicked.connect(lambda: add_income(self.db, self))
+        money_row = QHBoxLayout()
+        money_row.addWidget(self.balance, 1)
+        money_row.addWidget(more)
+        spl.addLayout(money_row)
+        spl.addWidget(self.chart)
+        self.sections = {"pomodoro": PomodoroView(), "stopwatch": StopwatchView(), "amount": spend}
 
         # quick expense
         self.amount = QLineEdit()
@@ -83,6 +110,7 @@ class FloatingWidget(QWidget):
         self.amount.setFixedWidth(84)
         self.cat = QComboBox()
         self.cat.setFixedWidth(118)
+        self.cat.activated.connect(lambda _: self.db.set("last_category", self.cat.currentData()))
         self.note = QLineEdit()
         self.note.setPlaceholderText("Note")
         add = QPushButton()
@@ -115,8 +143,8 @@ class FloatingWidget(QWidget):
         bl.addWidget(rule())
         bl.addSpacing(6)
         bl.addLayout(sh)
-        bl.addLayout(figs)
-        bl.addWidget(self.chart)
+        for w in self.sections.values():
+            bl.addWidget(w)
         bl.addSpacing(2)
         bl.addLayout(erow)
         self.sc_wrap = QWidget()
@@ -146,12 +174,18 @@ class FloatingWidget(QWidget):
         self.setStyleSheet(f"""
             QWidget#floatRoot{{background:transparent}}
             QLineEdit,QComboBox{{padding:5px 8px}}
+            QWidget#taskRow{{border:none;border-radius:6px}}
             QWidget#taskRow:hover{{background:{C['hover']}}}
         """)
         self.amount.setPlaceholderText(self.db.get("currency") + " 0.00")
+        self.collapsed = self.db.get("widget_collapsed") == "1"
+        self.range.setCurrentIndex(int(self.db.get("widget_range") or 0))
+        self.panel.setCurrentIndex(max(0, self.panel.findData(self.db.get("widget_panel"))))
         self.refresh()
 
     def paintEvent(self, _):
+        if self._bare:
+            return
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         r = QRectF(self.rect()).adjusted(.5, .5, -.5, -.5)
@@ -161,6 +195,7 @@ class FloatingWidget(QWidget):
 
     # -- data
     def refresh(self):
+        self.end_resize()  # new data lands on a settled layout
         db = self.db
         rows = db.tasks_for_widget()
         today_spend = db.spend_on(date.today().isoformat())
@@ -173,14 +208,15 @@ class FloatingWidget(QWidget):
         self.tasks.setFixedHeight(min(176, max(40, self.tasks.content_height())))
 
         self.refresh_chart()
+        for key, w in self.sections.items():
+            w.setVisible(key == self.panel.currentData())
+        self.range.setVisible(self.panel.currentData() == "amount")
 
-        cur = self.cat.currentData()
         self.cat.blockSignals(True)
         self.cat.clear()
         for c in db.categories():
             self.cat.addItem(c["name"], c["id"])
-        if cur is not None:
-            self.cat.setCurrentIndex(max(0, self.cat.findData(cur)))
+        self.cat.setCurrentIndex(max(0, self.cat.findData(db.default_category())))
         self.cat.blockSignals(False)
 
         clear_layout(self.sc_row)
@@ -205,7 +241,7 @@ class FloatingWidget(QWidget):
 
     def refresh_chart(self):
         db = self.db
-        if self.range.index == 0:
+        if self.range.currentIndex() == 0:
             vals, labs, tips, hi = week_series(db)
             self.spend_note.setText("this week")
         else:
@@ -214,15 +250,50 @@ class FloatingWidget(QWidget):
                     [str(i + 1) for i in range(len(vals))]]
             self.spend_note.setText("this month")
         self.spend_total.setText(money(db, sum(vals)))
+        today = date.today()
+        if self.range.currentIndex() == 0:
+            monday = today - timedelta(days=today.weekday())
+            start, end = monday.isoformat(), (monday + timedelta(days=6)).isoformat()
+        else:
+            start, end = f"{today:%Y-%m}-01", f"{today:%Y-%m}-31"
+        income = db.income_total(start, end)
+        self.balance.setText(f"Income {money(db, income)}, left {money(db, income - sum(vals))}" if income
+                             else f"No income added this {'week' if self.range.currentIndex() == 0 else 'month'}")
         self.chart.set_data(vals, labs, tips, hi, lambda v: money(db, v))
+
+    def on_panel(self, _):
+        """Switch section, gliding to the new height."""
+        self.db.set("widget_panel", self.panel.currentData())
+        self.end_resize()
+        m = self.morph
+        animate = transitions.ENABLED and self.isVisible()
+        before = self.geometry()
+        a = self.anchor(before)
+        if animate:
+            old = self.picture()
+            m.pics, m.rects = [old, old], [before, before]
+            m.top = m.foot = 0
+            m.setWindowOpacity(self.windowOpacity())
+            m.begin("panel", 0.0, self.stage(before, a))
+            self.setWindowOpacity(0)
+
+        self.refresh()
+        self.apply_state()
+        self.hold_corner(before)
+        if animate:
+            section = self.sections[self.panel.currentData()]
+            m.top = section.mapTo(self, QPoint()).y()
+            m.foot = self.height() - m.top - section.height()
+            m.pics[1] = self.picture()
+            m.rects[1] = self.geometry()
+            m.run(1.0, self.reveal)
 
     def on_range(self, i):
         self.db.set("widget_range", i)
-        self.refresh_chart()
+        transitions.cross_fade(self.sections["amount"], self.refresh_chart)
 
     def on_toggle(self, tid, done):
-        self.db.set_done(tid, done)
-        bus.data_changed.emit()
+        toggle_task(self.db, tid, done)
 
     def add_task(self):
         t = self.task_in.text().strip()
@@ -232,28 +303,105 @@ class FloatingWidget(QWidget):
             bus.data_changed.emit()
 
     def add_expense(self):
-        txt = self.amount.text().strip().replace(",", "").lstrip(self.db.get("currency")).strip()
-        try:
-            amt = float(txt)
-            if amt <= 0:
-                raise ValueError
-        except ValueError:
+        amt = parse_amount(self.amount.text(), self.db.get("currency"))
+        if amt is None:
             self.amount.setStyleSheet(f"border:1px solid {C['muted']}")
             self.amount.setFocus()
             self.amount.selectAll()
             return
         self.amount.setStyleSheet("")
         self.db.add_expense(amt, self.cat.currentData(), date.today().isoformat(), self.note.text().strip(), "")
+        self.db.set("last_category", self.cat.currentData() or "")
         self.amount.clear()
         self.note.clear()
         bus.data_changed.emit()
 
     def toggle_collapse(self):
+        """Glide diagonally between the full and collapsed sizes. Pressing again part-way turns it round."""
+        m = self.morph
+        turning = m.running and m.mode == "size"
+        if not turning:
+            self.end_resize()
+        animate = transitions.ENABLED and self.isVisible()
+        before = self.geometry()
         self.collapsed = not self.collapsed
         self.db.set("widget_collapsed", int(self.collapsed))
-        self.refresh()
+        self.b_col.setIcon(icons.icon("chev_down" if self.collapsed else "minimize", C["muted"], 14, C["strong"]))
+        self.b_col.setToolTip("Expand" if self.collapsed else "Collapse")
+        goal = 0.0 if self.collapsed else 1.0
+        end = int(not self.collapsed)
+
+        if turning:  # both sizes and pictures are already known
+            self.apply_state()
+            self.setGeometry(m.rects[end])
+            self.save_position()
+            m.run(goal, self.reveal)
+            return
+
+        a = self.anchor(before)
+        if animate:
+            m.pics[1 - end] = self.picture()
+            m.rects[1 - end] = before
+            m.rects[end] = before
+            m.setWindowOpacity(self.windowOpacity())
+            m.begin("size", 1.0 - goal, self.stage(before, a))
+            self.setWindowOpacity(0)
+
+        self.apply_state()
+        self.hold_corner(before)
+        if animate:
+            m.pics[end] = self.picture()
+            m.rects[end] = self.geometry()
+            m.run(goal, self.reveal)
+
+    def anchor(self, rect):
+        """The corner nearest the screen's corner stays where it is. Returns the screen area."""
+        a = self.screen_area(rect)
+        self.morph.right = rect.center().x() > a.center().x()
+        self.morph.bottom = a.bottom() - rect.bottom() < rect.top() - a.top()
+        return a
+
+    def stage(self, rect, a):
+        """Where the stand-in window sits: big enough for every size the widget takes."""
+        w, h = max(WIDTH, rect.width()), a.height()
+        return QRect(rect.right() + 1 - w if self.morph.right else rect.x(),
+                     rect.bottom() + 1 - h if self.morph.bottom else rect.y(), w, h)
+
+    def hold_corner(self, before):
+        self.move(before.right() + 1 - self.width() if self.morph.right else before.x(),
+                  before.bottom() + 1 - self.height() if self.morph.bottom else before.y())
         self.snap_into_screen()
         self.save_position()
+
+    def apply_state(self):
+        self.summary.setVisible(self.collapsed)
+        self.body.setVisible(not self.collapsed)
+        self.body.layout().activate()  # inner sizes first, or the outer one is measured stale
+        self.layout().activate()
+        self.adjustSize()
+
+    def picture(self, frame=False):
+        """The widget as it looks now, on a see-through background."""
+        ratio = self.devicePixelRatioF()
+        pm = QPixmap(self.size() * ratio)
+        pm.setDevicePixelRatio(ratio)
+        pm.fill(Qt.transparent)
+        self._bare = not frame
+        self.render(pm, QPoint(), QRegion(), QWidget.DrawChildren)
+        self._bare = False
+        return pm
+
+    def reveal(self):
+        """Swap the stand-in for the real window."""
+        self.repaint()
+        self.setWindowOpacity(int(self.db.get("opacity")) / 100)
+
+    def end_resize(self):
+        """Jump to the end of any motion."""
+        self.morph.finish()
+
+    def screen_area(self, rect):
+        return (QGuiApplication.screenAt(rect.center()) or QGuiApplication.primaryScreen()).availableGeometry()
 
     # -- dragging / position
     def mousePressEvent(self, e):
@@ -311,9 +459,40 @@ class FloatingWidget(QWidget):
         self.snap_into_screen()
 
     def toggle_visible(self):
-        if self.isVisible():
-            self.hide()
-        else:
-            self.show()
-            self.raise_()
-        self.db.set("widget_visible", int(self.isVisible()))
+        """Open or close diagonally from the nearest corner. Pressing again part-way turns it round."""
+        m = self.morph
+        show = not self.isVisible() or self._closing
+        self._closing = not show
+        self.db.set("widget_visible", int(show))
+        turning = m.running and m.mode == "show"
+        if not turning:
+            self.end_resize()
+        full = int(self.db.get("opacity")) / 100
+        if not transitions.ENABLED:
+            self.setWindowOpacity(full)
+            if show:
+                self.show()
+                self.raise_()
+            else:
+                self._hidden()
+            return
+        if not turning:
+            if show:
+                self.setWindowOpacity(0)
+                self.show()
+                self.apply_state()
+            g = self.geometry()
+            a = self.screen_area(g)
+            m.right = g.center().x() > a.center().x()
+            m.bottom = a.bottom() - g.bottom() < g.top() - a.top()
+            m.rects = [g, g]
+            m.pics = [None, self.picture(frame=True)]
+            m.setWindowOpacity(full)
+            m.begin("show", 0.0 if show else 1.0, g)
+            self.setWindowOpacity(0)
+        m.run(1.0 if show else 0.0, self.reveal if show else self._hidden)
+
+    def _hidden(self):
+        self.hide()
+        self._closing = False
+        self.setWindowOpacity(int(self.db.get("opacity")) / 100)

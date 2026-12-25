@@ -1,18 +1,20 @@
 import calendar
 import csv
-from datetime import date
+from datetime import date, timedelta
 
 from PySide6.QtCore import QDate, Qt
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDateEdit, QDialog, QDoubleSpinBox,
                                QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QHeaderView, QLineEdit, QMenu,
                                QMessageBox, QProgressBar, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
                                QWidget, QAbstractSpinBox, QSizePolicy, QScrollArea, QFrame)
 
 import icons
-from common import bus, money, money_short, month_series
-from components import BarChart, clear_layout, dialog_buttons, icon_button, label, rule, text_button
+from common import bus, money, money_short, month_series, week_series
+from components import BarChart, Segmented, clear_layout, dialog_buttons, icon_button, label, money_spin, rule, text_button
+from income import IncomeListDialog, add_income
 from theme import C
+from transitions import cross_fade
 
 METHODS = ["Card", "Cash", "UPI", "Bank transfer", "Other"]
 
@@ -28,16 +30,6 @@ def month_label(month):
     return f"{calendar.month_name[m]} {y}"
 
 
-def money_spin(db):
-    s = QDoubleSpinBox()
-    s.setRange(0, 1e9)
-    s.setDecimals(2)
-    s.setPrefix(db.get("currency") + " ")
-    s.setButtonSymbols(QAbstractSpinBox.NoButtons)
-    s.setGroupSeparatorShown(True)
-    return s
-
-
 class ExpenseDialog(QDialog):
     def __init__(self, db, row=None, parent=None):
         super().__init__(parent)
@@ -49,7 +41,7 @@ class ExpenseDialog(QDialog):
         self.cat.addItem("Uncategorized", None)
         for c in db.categories():
             self.cat.addItem(c["name"], c["id"])
-        self.cat.setCurrentIndex(max(0, self.cat.findData(row["category_id"])) if row else 1)
+        self.cat.setCurrentIndex(max(0, self.cat.findData(row["category_id"] if row else db.default_category())))
         self.date = QDateEdit(QDate.fromString(row["date"], "yyyy-MM-dd") if row else QDate.currentDate())
         self.date.setCalendarPopup(True)
         self.date.setDisplayFormat("ddd d MMM yyyy")
@@ -258,14 +250,16 @@ class ExpensesPage(QWidget):
 
         prev = icon_button("chev_left", "Previous month")
         nxt = icon_button("chev_right", "Next month")
-        prev.clicked.connect(lambda: self.shift(-1))
-        nxt.clicked.connect(lambda: self.shift(1))
+        prev.clicked.connect(lambda: cross_fade(self, lambda: self.shift(-1)))
+        nxt.clicked.connect(lambda: cross_fade(self, lambda: self.shift(1)))
         self.mlabel = label("", "section")
         self.mlabel.setMinimumWidth(130)
         self.mlabel.setAlignment(Qt.AlignCenter)
         add = text_button("Add expense", "plus", primary=True)
         add.clicked.connect(self.add)
         # secondary actions live in the header; they drop their labels when the window is narrow
+        inc = text_button("Add income", "plus")
+        inc.clicked.connect(lambda: add_income(self.db, self))
         cats = text_button("Categories", "tag", ghost=True)
         rec = text_button("Recurring", "repeat", ghost=True)
         exp = text_button("Export", "export", ghost=True)
@@ -274,6 +268,7 @@ class ExpensesPage(QWidget):
         exp.clicked.connect(self.export)
         self.actions = [(cats, "Categories", "Categories and budgets"), (rec, "Recurring", "Recurring expenses"),
                         (exp, "Export", "Export all expenses to a CSV file")]
+        self.income_button = inc
         top = QHBoxLayout()
         top.setSpacing(4)
         top.addWidget(label("Expenses", "pageTitle"))
@@ -285,6 +280,8 @@ class ExpensesPage(QWidget):
         for b, _, _ in self.actions:
             top.addWidget(b)
         top.addSpacing(8)
+        top.addWidget(inc)
+        top.addSpacing(4)
         top.addWidget(add)
 
         self.search = QLineEdit()
@@ -308,7 +305,10 @@ class ExpensesPage(QWidget):
         self.table.verticalHeader().setDefaultSectionSize(40)
         self.table.setShowGrid(False)
         self.table.setWordWrap(False)
-        self.table.setFocusPolicy(Qt.NoFocus)
+        self.table.setFocusPolicy(Qt.StrongFocus)
+        delete_key = QShortcut(QKeySequence(Qt.Key_Delete), self.table)
+        delete_key.setContext(Qt.WidgetShortcut)
+        delete_key.activated.connect(self.delete)
         h = self.table.horizontalHeader()
         h.setHighlightSections(False)
         h.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
@@ -330,8 +330,14 @@ class ExpensesPage(QWidget):
         left.addWidget(self.empty)
 
         # summary column
+        self.period = Segmented(["Week", "Month"], 1)
+        self.period.changed.connect(lambda _: cross_fade(self.summary_col, self.refresh))
+        self.inc_value, self.spent_value = label("", "strong"), label("", "strong")
         self.total = label("", "figure")
-        self.delta = label("", "caption")
+        self.total_cap = label("", "caption")
+        self.delta = label("", "caption", True)
+        see = text_button("See income", ghost=True)
+        see.clicked.connect(self.show_income)
         self.chart = BarChart(150)
         self.cats = QGridLayout()
         self.cats.setHorizontalSpacing(10)
@@ -339,11 +345,27 @@ class ExpensesPage(QWidget):
         self.cats.setColumnStretch(0, 1)
         right = QVBoxLayout()
         right.setSpacing(6)
-        self.total_cap = label("", "caption")
+        head = QHBoxLayout()
+        self.period_label = label("", "section")
+        head.addWidget(self.period_label)
+        head.addStretch(1)
+        head.addWidget(self.period)
+        right.addLayout(head)
+        right.addSpacing(8)
+        for name, value in (("Income", self.inc_value), ("Spent", self.spent_value)):
+            line = QHBoxLayout()
+            line.addWidget(label(name, "muted"))
+            line.addStretch(1)
+            line.addWidget(value)
+            right.addLayout(line)
+        right.addSpacing(6)
+        right.addWidget(rule())
+        right.addSpacing(6)
         right.addWidget(self.total_cap)
         right.addWidget(self.total)
         right.addWidget(self.delta)
-        right.addSpacing(18)
+        right.addWidget(see, 0, Qt.AlignLeft)
+        right.addSpacing(12)
         right.addWidget(label("Daily", "section"))
         right.addSpacing(4)
         right.addWidget(self.chart)
@@ -361,14 +383,13 @@ class ExpensesPage(QWidget):
         rw.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         rw.setFixedWidth(330)
         self.summary_col = rw
-        right.setContentsMargins(24, 0, 0, 0)
+        right.setContentsMargins(24, 0, 10, 0)
 
         body = QHBoxLayout()
         body.setSpacing(0)
         body.addLayout(left, 1)
-        sep = rule()
-        sep.setFixedWidth(1)
-        sep.setMaximumHeight(16777215)
+        sep = QFrame()
+        sep.setObjectName("vrule")
         body.addSpacing(24)
         body.addWidget(sep)
         body.addWidget(rw)
@@ -388,6 +409,7 @@ class ExpensesPage(QWidget):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         narrow = self.width() < 960
+        self.income_button.setText("Income" if narrow else "Add income")
         for b, text, tip in self.actions:
             b.setText("" if narrow else text)
             b.setToolTip(tip)
@@ -434,28 +456,52 @@ class ExpensesPage(QWidget):
         if not rows:
             self.empty.setAlignment(Qt.AlignLeft | Qt.AlignTop)
 
-        total = db.month_total(self.month)
-        prev_m = month_add(self.month, -1)
-        prev = db.month_total(prev_m)
-        self.total_cap.setText(f"Spent in {month_label(self.month)}")
-        self.total.setText(money(db, total))
-        if prev > 0:
-            diff = total - prev
-            word = "more" if diff > 0 else "less"
-            self.delta.setText(f"{money(db, abs(diff))} {word} than {calendar.month_name[int(prev_m[5:])]}")
+        week = self.period.index == 0
+        start, end = self.period_range()
+        spent = db.range_total(start, end)
+        income = db.income_total(start, end)
+        name = "This week" if week else month_label(self.month)
+        self.period_label.setText(name)
+        self.inc_value.setText(money(db, income))
+        self.spent_value.setText(money(db, spent))
+        when_text = "this week" if week else f"in {month_label(self.month)}"
+        if not income:
+            self.total_cap.setText("Remaining")
+            self.total.setText("Not set")
         else:
-            self.delta.setText(f"Nothing recorded in {calendar.month_name[int(prev_m[5:])]}")
+            self.total_cap.setText("Remaining" if income >= spent else "Spent more than you received")
+            self.total.setText(money(db, income - spent))
+        note = [] if income else [f"Add income to see what you have left {when_text}."]
+        today = date.today()
+        if week:
+            monday = today - timedelta(days=today.weekday())
+            before = db.range_total((monday - timedelta(days=7)).isoformat(), (today - timedelta(days=7)).isoformat())
+            now, what = db.range_total(monday.isoformat(), today.isoformat()), "this point last week"
+        else:
+            prev_m = month_add(self.month, -1)
+            now, before = spent, db.month_total(prev_m)
+            what = calendar.month_name[int(prev_m[5:])]
+            if self.month == today.strftime("%Y-%m") and today.day < calendar.monthrange(today.year, today.month)[1]:
+                py, pm = map(int, prev_m.split("-"))
+                last = min(today.day, calendar.monthrange(py, pm)[1])
+                before = db.range_total(f"{prev_m}-01", f"{prev_m}-{last:02d}")
+                now, what = db.range_total(f"{self.month}-01", today.isoformat()), f"this point in {what}"
+        if before > 0:
+            diff = now - before
+            note.append(f"Spending is {money(db, abs(diff))} {'higher' if diff > 0 else 'lower'} than {what}.")
+        self.delta.setText(" ".join(note))
+        self.delta.setVisible(bool(note))
 
-        vals, labs, tips, hi = month_series(db, self.month)
+        vals, labs, tips, hi = week_series(db) if week else month_series(db, self.month)
         self.chart.set_data(vals, labs, tips, hi, lambda v: money(db, v))
 
         clear_layout(self.cats)
-        by_cat = db.month_by_category(self.month)
-        spent = {c["id"]: c["total"] for c in by_cat}
+        by_cat = db.by_category(start, end)
+        used = {c["id"] for c in by_cat}
         top = max([c["total"] for c in by_cat] + [1])
-        rows_out = [(c["name"], c["total"], c["budget"] or 0) for c in by_cat]
+        rows_out = [(c["name"], c["total"], 0 if week else c["budget"] or 0) for c in by_cat]  # budgets are monthly
         for c in db.categories():  # categories with a budget but no spending yet
-            if c["budget"] and c["id"] not in spent:
+            if not week and c["budget"] and c["id"] not in used:
                 rows_out.append((c["name"], 0, c["budget"]))
         if not rows_out:
             self.cats.addWidget(label("Spending by category appears here.", "muted"), 0, 0, 1, 2)
@@ -477,6 +523,18 @@ class ExpensesPage(QWidget):
             self.cats.addWidget(bar, i * 2 + 1, 0, 1, 2)
             self.cats.setRowMinimumHeight(i * 2 + 1, 14)
 
+    def period_range(self):
+        """First and last day shown in the summary: this week, or the month being viewed."""
+        if self.period.index == 0:
+            monday = date.today() - timedelta(days=date.today().weekday())
+            return monday.isoformat(), (monday + timedelta(days=6)).isoformat()
+        return f"{self.month}-01", f"{self.month}-31"
+
+    def show_income(self):
+        start, end = self.period_range()
+        title = "this week" if self.period.index == 0 else month_label(self.month)
+        IncomeListDialog(self.db, start, end, title, self).exec()
+
     def selected(self):
         r = self.table.currentRow()
         return self.table.item(r, 0).data(Qt.UserRole) if r >= 0 else None
@@ -486,8 +544,10 @@ class ExpensesPage(QWidget):
         if d.exec():
             v = d.values()
             self.db.add_expense(*v)
+            self.db.set("last_category", v[1] or "")
             if d.repeat.isChecked():
                 self.db.add_recurring(v[0], v[1], v[3], v[4], int(v[2][8:10]), v[2][:7])
+                self.db.apply_recurring()  # a back-dated repeat fills in the months since
             bus.data_changed.emit()
 
     def edit(self):
@@ -517,12 +577,6 @@ class ExpensesPage(QWidget):
             self.edit()
         elif act == a_d:
             self.delete()
-
-    def keyPressEvent(self, e):
-        if e.key() == Qt.Key_Delete:
-            self.delete()
-        else:
-            super().keyPressEvent(e)
 
     def export(self):
         path, _ = QFileDialog.getSaveFileName(self, "Export expenses", "expenses.csv", "CSV files (*.csv)")

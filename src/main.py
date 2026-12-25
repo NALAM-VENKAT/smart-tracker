@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 from ctypes import wintypes
+from datetime import date
 
 from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, QLockFile, QObject, QTimer
 from PySide6.QtGui import QAction
@@ -14,6 +15,8 @@ import theme
 from common import bus
 from db import DB
 from main_window import MainWindow
+from page_settings import set_autostart
+from timers import shared
 from widget import FloatingWidget
 
 WM_HOTKEY = 0x0312
@@ -82,6 +85,11 @@ def main():
 
     db = DB()
     db.apply_recurring()
+    if db.get("autostart") == "1" and getattr(sys, "frozen", False):
+        try:
+            set_autostart(True)  # keeps the startup entry current (new options, moved exe)
+        except OSError:
+            pass
     app.setStyleSheet(theme.stylesheet())
 
     window = MainWindow(db)
@@ -90,7 +98,8 @@ def main():
     widget.hide_requested.connect(widget.toggle_visible)
     if db.get("widget_visible") == "1":
         widget.show()
-    window.show()
+    if "--tray" not in sys.argv:  # started by Windows at sign-in: stay in the tray
+        window.show()
 
     # tray icon
     tray = QSystemTrayIcon(icons.app_icon(), app)
@@ -125,6 +134,13 @@ def main():
         tray.showMessage("Smart Tracker", "Ctrl+Alt+T is used by another app, so the global hotkey is off. "
                          "Use the tray icon instead.", QSystemTrayIcon.Warning, 6000)
 
+    # Pomodoro phase changes, shown even while the window is hidden
+    def pomodoro_notice(title, message):
+        QApplication.beep()
+        tray.showMessage(title, message, QSystemTrayIcon.Information, 8000)
+
+    shared().pomodoro.phase_ended.connect(pomodoro_notice)
+
     # due-time reminders
     def check_reminders():
         for t in db.due_reminders():
@@ -136,10 +152,18 @@ def main():
     timer.start(20_000)
     check_reminders()
 
-    # also apply recurring expenses if the app stays open past midnight
+    # when the date changes, add recurring expenses and redraw "today"
+    seen = [date.today()]
+
+    def check_day():
+        if date.today() != seen[0]:
+            seen[0] = date.today()
+            db.apply_recurring()
+            bus.data_changed.emit()
+
     day_timer = QTimer()
-    day_timer.timeout.connect(lambda: (db.apply_recurring(), bus.data_changed.emit()))
-    day_timer.start(3_600_000)
+    day_timer.timeout.connect(check_day)
+    day_timer.start(60_000)
 
     return app.exec()
 

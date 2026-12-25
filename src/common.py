@@ -1,9 +1,10 @@
 """Shared helpers: event bus, money formatting, spending series, opening shortcuts."""
 import os
+import re
 from datetime import date, timedelta
 from pathlib import Path
 
-from PySide6.QtCore import QFileInfo, QObject, QUrl, Signal
+from PySide6.QtCore import QFileInfo, QObject, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileIconProvider, QMessageBox
 
@@ -17,6 +18,27 @@ class Bus(QObject):
 
 
 bus = Bus()
+
+
+def toggle_task(db, tid, done):
+    """Save straight away; redraw a moment later so the tick can be seen."""
+    db.set_done(tid, done)
+    QTimer.singleShot(380, bus.data_changed.emit)
+
+
+def parse_amount(text, currency=""):
+    """Turn typed text into a positive amount, or None. Accepts 1,250 / 1,00,000 / 12.50 / 12,50."""
+    t = text.strip()
+    if currency and t.startswith(currency):
+        t = t[len(currency):].strip()
+    if re.fullmatch(r"\d{1,3}(,\d{2,3})*,\d{3}(\.\d*)?", t):  # thousands or lakh separators
+        t = t.replace(",", "")
+    elif re.fullmatch(r"\d+,\d{1,2}", t):  # comma used as the decimal point
+        t = t.replace(",", ".")
+    if not re.fullmatch(r"\d+(\.\d*)?|\.\d+", t):
+        return None
+    v = round(float(t), 2)
+    return v if 0 < v <= 1e9 else None
 
 
 def money(db, v):
