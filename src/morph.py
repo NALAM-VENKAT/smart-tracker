@@ -15,7 +15,7 @@ SIZE_MS = 340
 SHOW_MS = 280
 PANEL_MS = 300
 HEAD = 43  # height of the title row
-BUTTONS = 110  # width of the three buttons at the right of the title row
+BUTTONS = 144  # width of the four buttons at the right of the title row
 RADIUS = 12
 SMALL = 0.55  # size the widget grows from when it opens
 
@@ -59,6 +59,8 @@ class Morph(QWidget):
         def step(t):
             self.p = mix(start, goal, t)
             self.update()
+            if self.mode == "size":
+                self.owner.panel_follows(self.card().translated(self.pos()).toRect())
 
         if self.mode == "size":
             ms, curve = SIZE_MS, QEasingCurve.InOutCubic
@@ -75,6 +77,7 @@ class Morph(QWidget):
         self.anim = None
         self.done()
         self.hide()
+        self.owner.settled()
 
     # -- drawing
     def card(self):

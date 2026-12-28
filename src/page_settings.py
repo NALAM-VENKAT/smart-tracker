@@ -151,12 +151,13 @@ class SettingsPage(QWidget):
         if QMessageBox.question(self, "Restore backup", "Restoring replaces all current expenses, income, tasks "
                                 "and shortcuts with the backup. Restore now?") != QMessageBox.Yes:
             return
+        window = self.window()  # this page is rebuilt when the backup has another theme
         try:
             safety = self.restore_from(p)
         except Exception as e:  # noqa: BLE001
-            QMessageBox.warning(self, "Couldn't restore", str(e))
+            QMessageBox.warning(window, "Couldn't restore", str(e))
             return
-        QMessageBox.information(self, "Restored", "Your data was restored from the backup.\n\n"
+        QMessageBox.information(window, "Restored", "Your data was restored from the backup.\n\n"
                                 f"What you had before was saved to\n{safety}")
 
     def restore_from(self, path):
@@ -169,6 +170,7 @@ class SettingsPage(QWidget):
         self.load()
         bus.data_changed.emit()
         bus.settings_changed.emit()
+        bus.appearance_changed.emit()
         return safety
 
     def load(self):

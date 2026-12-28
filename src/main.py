@@ -6,12 +6,13 @@ import tempfile
 from ctypes import wintypes
 from datetime import date
 
-from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, QLockFile, QObject, QTimer
+from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, QLockFile, QObject, Qt, QTimer
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon, QWidget
 
 import icons
 import theme
+import themes
 from common import bus
 from db import DB
 from main_window import MainWindow
@@ -45,27 +46,67 @@ class HotkeyFilter(QAbstractNativeEventFilter):
         ctypes.windll.user32.UnregisterHotKey(None, HOTKEY_ID)
 
 
-class DarkTitleBars(QObject):
-    """Give every top-level window a black Windows 11 title bar to match the app."""
+def colorref(color):
+    r, g, b = themes.rgb(color)
+    return r | g << 8 | b << 16
+
+
+class TitleBars(QObject):
+    """Give every top-level window a Windows 11 title bar in the colors of the theme."""
 
     def eventFilter(self, obj, event):
         if event.type() == QEvent.Show and isinstance(obj, QWidget) and obj.isWindow() \
-                and not obj.property("_dark_tb"):
-            obj.setProperty("_dark_tb", True)
-            try:
-                hwnd = int(obj.winId())
-                dwm = ctypes.windll.dwmapi
-                on = ctypes.c_int(1)
-                dwm.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(on), 4)  # immersive dark mode
-                black = ctypes.c_int(0x000000)
-                dwm.DwmSetWindowAttribute(hwnd, 35, ctypes.byref(black), 4)  # caption color
-                border = ctypes.c_int(0x242424)
-                dwm.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(border), 4)  # border color
-                text = ctypes.c_int(0xE2E2E2)
-                dwm.DwmSetWindowAttribute(hwnd, 36, ctypes.byref(text), 4)  # caption text color
-            except Exception:  # noqa: BLE001  (older Windows: keep the default title bar)
-                pass
+                and not obj.property("_tb_done"):
+            obj.setProperty("_tb_done", True)
+            self.paint(obj)
         return False
+
+    def paint(self, window):
+        try:
+            hwnd = int(window.winId())
+            # dark mode, caption, border and caption text
+            for attribute, value in ((20, int(themes.is_dark(theme.C))), (35, colorref(theme.C["bg"])),
+                                     (34, colorref(theme.C["line"])), (36, colorref(theme.C["strong"]))):
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attribute, ctypes.byref(ctypes.c_int(value)), 4)
+        except Exception:  # noqa: BLE001  (older Windows: keep the default title bar)
+            pass
+
+    def refresh(self):
+        for w in QApplication.topLevelWidgets():
+            if w.property("_tb_done"):
+                self.paint(w)
+
+
+class Shell(QObject):
+    """Holds the main window and the floating widget, and draws both again when the theme or font changes."""
+
+    def __init__(self, app, db, title_bars):
+        super().__init__()
+        self.app, self.db, self.title_bars = app, db, title_bars
+        theme.apply(app, db)
+        self.window = MainWindow(db)
+        self.widget = self.make_widget()
+        # queued: the click that asked for the change finishes before its page is replaced
+        bus.appearance_changed.connect(self.redraw, Qt.QueuedConnection)
+
+    def make_widget(self):
+        w = FloatingWidget(self.db)
+        w.open_app.connect(self.window.show_front)
+        w.hide_requested.connect(w.toggle_visible)
+        return w
+
+    def toggle_widget(self):
+        self.widget.toggle_visible()
+
+    def redraw(self):
+        old = self.widget
+        old.dispose()
+        theme.apply(self.app, self.db)
+        self.window.rebuild()
+        self.widget = self.make_widget()
+        if self.db.get("widget_visible") == "1":
+            self.widget.show()
+        self.title_bars.refresh()
 
 
 def main():
@@ -74,7 +115,7 @@ def main():
     app.setQuitOnLastWindowClosed(False)
     app.setWindowIcon(icons.app_icon())
     app.setFont(theme.font(10))
-    title_bars = DarkTitleBars()
+    title_bars = TitleBars()
     app.installEventFilter(title_bars)
 
     lock = QLockFile(os.path.join(tempfile.gettempdir(), "smart-tracker.lock"))
@@ -90,14 +131,11 @@ def main():
             set_autostart(True)  # keeps the startup entry current (new options, moved exe)
         except OSError:
             pass
-    app.setStyleSheet(theme.stylesheet())
 
-    window = MainWindow(db)
-    widget = FloatingWidget(db)
-    widget.open_app.connect(window.show_front)
-    widget.hide_requested.connect(widget.toggle_visible)
+    shell = Shell(app, db, title_bars)
+    window = shell.window
     if db.get("widget_visible") == "1":
-        widget.show()
+        shell.widget.show()
     if "--tray" not in sys.argv:  # started by Windows at sign-in: stay in the tray
         window.show()
 
@@ -109,11 +147,11 @@ def main():
     a_widget = QAction("Show or hide widget\tCtrl+Alt+T", menu)
     a_quit = QAction("Quit", menu)
     a_open.triggered.connect(window.show_front)
-    a_widget.triggered.connect(widget.toggle_visible)
+    a_widget.triggered.connect(shell.toggle_widget)
 
     def quit_app():
         window.closing_for_real = True
-        widget.save_position()
+        shell.widget.save_position()
         hotkey.close()
         tray.hide()
         app.quit()
@@ -125,10 +163,10 @@ def main():
     menu.addAction(a_quit)
     tray.setContextMenu(menu)
     tray.activated.connect(lambda r: window.show_front() if r == QSystemTrayIcon.DoubleClick
-                           else widget.toggle_visible() if r == QSystemTrayIcon.Trigger else None)
+                           else shell.toggle_widget() if r == QSystemTrayIcon.Trigger else None)
     tray.show()
 
-    hotkey = HotkeyFilter(widget.toggle_visible)
+    hotkey = HotkeyFilter(shell.toggle_widget)
     app.installNativeEventFilter(hotkey)
     if not hotkey.ok:
         tray.showMessage("Smart Tracker", "Ctrl+Alt+T is used by another app, so the global hotkey is off. "

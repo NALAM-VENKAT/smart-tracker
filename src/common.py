@@ -15,6 +15,7 @@ from theme import C
 class Bus(QObject):
     data_changed = Signal()
     settings_changed = Signal()
+    appearance_changed = Signal()  # theme or font: everything is drawn again
 
 
 bus = Bus()
@@ -96,6 +97,25 @@ def open_target(parent, target):
         QMessageBox.warning(parent, "Couldn't open shortcut",
                             f"{target}\n\n{e}\nEdit the shortcut to point to the new location.")
         return False
+
+
+KIND_FILTERS = [("All shortcuts", "all"), ("Links", "link"), ("Apps", "app"), ("Files", "file"), ("Folders", "folder")]
+
+
+def shortcut_filters(db):
+    """Choices for a category dropdown: by type, then the user's own groups. Each is (name, key)."""
+    return KIND_FILTERS, [(g, "group:" + g) for g in db.shortcut_groups()]
+
+
+def matches_filter(row, key):
+    if not key or key == "all":
+        return True
+    if key.startswith("group:"):
+        return row["group_name"] == key[6:]
+    kind = shortcut_kind(row["target"])
+    if kind == "globe" or row["target"].lower().endswith(".url"):
+        kind = "link"
+    return kind == key
 
 
 _provider = None

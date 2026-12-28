@@ -46,6 +46,16 @@ def _draw(p, name, color):
         p.drawEllipse(QPointF(12, 13.5), 7, 7)
         _poly(p, (12, 9.8), (12, 13.5), (14.4, 15))
         _poly(p, (9.8, 3.5), (14.2, 3.5))
+    elif name == "grid":
+        for x in (4.5, 13.5):
+            for y in (4.5, 13.5):
+                p.drawRoundedRect(QRectF(x, y, 6, 6), 1.5, 1.5)
+    elif name == "palette":
+        p.drawEllipse(QPointF(12, 12), 8.5, 8.5)
+        half = QPainterPath(QPointF(12, 3.5))
+        half.arcTo(QRectF(3.5, 3.5, 17, 17), 90, 180)
+        half.closeSubpath()
+        p.fillPath(half, QColor(color))
     elif name == "plus":
         _poly(p, (12, 5.5), (12, 18.5))
         _poly(p, (5.5, 12), (18.5, 12))

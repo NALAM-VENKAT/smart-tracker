@@ -42,8 +42,8 @@ def text_button(text, icon_name=None, primary=False, ghost=False):
     elif ghost:
         b.setObjectName("ghost")
     if icon_name:
-        col = C["bg"] if primary else C["muted"]
-        b.setIcon(icons.icon(icon_name, col, 16, C["bg"] if primary else C["strong"]))
+        col = C["on_accent"] if primary else C["muted"]
+        b.setIcon(icons.icon(icon_name, col, 16, C["on_accent"] if primary else C["strong"]))
         b.setIconSize(QSize(16, 16))
     b.setCursor(Qt.PointingHandCursor)
     return b
@@ -63,6 +63,7 @@ def clear_layout(layout):
     while layout.count():
         item = layout.takeAt(0)
         if item.widget():
+            item.widget().hide()  # deletion comes a moment later; never show old and new together
             item.widget().deleteLater()
         elif item.layout():
             clear_layout(item.layout())
@@ -103,9 +104,9 @@ class CheckButton(QAbstractButton):
         r = QRectF(1.5, 1.5, s - 3, s - 3)
         if self.isChecked():
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor(C["strong"]))
+            p.setBrush(QColor(C["accent"]))
             p.drawEllipse(r)
-            p.setPen(QPen(QColor(C["bg"]), 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.setPen(QPen(QColor(C["on_accent"]), 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             k = s / 20
             p.drawPolyline([QPointF(6 * k, 10.3 * k), QPointF(8.8 * k, 13 * k), QPointF(14 * k, 7.4 * k)])
         else:
@@ -314,7 +315,7 @@ class BarChart(QWidget):
             bh = 0 if level <= 0 else max(2.0, ch * level)
             rect = QRectF(x, top + ch - bh, bw, bh)
             self._bars.append(QRectF(left + slot * i, top, slot, ch + bottom))
-            col = C["strong"] if i == self.highlight else (C["muted"] if i == self._hover else C["bar"])
+            col = C["accent"] if i == self.highlight else (C["muted"] if i == self._hover else C["bar"])
             if bh > 0:
                 p.setPen(Qt.NoPen)
                 p.setBrush(QColor(col))

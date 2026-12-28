@@ -17,6 +17,10 @@ DEFAULT_SETTINGS = {
     "widget_y": "",
     "autostart": "0",
     "last_category": "",
+    "theme": "developer",
+    "font": "",  # a family from a font pack; empty = the Windows font
+    "widget_shortcuts": "0",  # shortcut panel beside the widget
+    "shortcut_filter": "all",
 }
 
 DEFAULT_CATEGORIES = [

@@ -1,30 +1,41 @@
-"""Black + grey design tokens, fonts and the application stylesheet."""
+"""Colors and fonts in use, and the application stylesheet."""
 from PySide6.QtGui import QFont, QFontDatabase
 
-# Two colors: black, and a grey scale. Emphasis is a lighter grey, never pure white.
-C = dict(
-    bg="#000000",       # window background
-    raised="#121212",   # inputs, panels
-    hover="#1b1b1b",    # hover / selected surfaces
-    line="#242424",     # borders, dividers
-    line2="#2e2e2e",    # stronger borders
-    bar="#353535",      # chart bars
-    faint="#575757",    # disabled, placeholders
-    muted="#828282",    # secondary text
-    text="#b4b4b4",     # body text
-    strong="#e2e2e2",   # emphasis (light grey)
-)
+import fonts
+import themes
+
+C = dict(themes.THEMES[themes.DEFAULT])  # the colors in use; changed in place, so every module sees a new theme
 
 _fam = {}
+_custom = ""  # a family from a font pack
 
 
-def family(display=False):
+def default_family(display=False):
     key = "display" if display else "text"
     if key not in _fam:
         have = set(QFontDatabase.families())
         want = "Segoe UI Variable Display" if display else "Segoe UI Variable Text"
         _fam[key] = want if want in have else ("Segoe UI Variable" if "Segoe UI Variable" in have else "Segoe UI")
     return _fam[key]
+
+
+def family(display=False):
+    return _custom or default_family(display)
+
+
+def use(db):
+    """Take the theme and font from the settings. Unknown ones (say, from another PC's backup) fall back."""
+    global _custom
+    fonts.load(db)
+    C.update(themes.THEMES.get(db.get("theme"), themes.THEMES[themes.DEFAULT]))
+    name = db.get("font")
+    _custom = name if name in fonts.families(db) else ""
+
+
+def apply(app, db):
+    use(db)
+    app.setFont(font(10))
+    app.setStyleSheet(stylesheet())
 
 
 def font(pt=10, weight=QFont.Normal, display=False):
@@ -48,7 +59,7 @@ QLabel#brand{font-size:10.5pt;font-weight:600;color:@strong}
 
 QLineEdit,QComboBox,QDateEdit,QTimeEdit,QDoubleSpinBox,QSpinBox,QTextEdit{
   background:@raised;border:1px solid @line;border-radius:6px;padding:6px 9px;color:@strong;
-  selection-background-color:@line2;selection-color:@strong}
+  selection-background-color:@select;selection-color:@strong}
 QLineEdit:hover,QComboBox:hover,QDateEdit:hover,QTimeEdit:hover,QDoubleSpinBox:hover,QTextEdit:hover{border-color:@line2}
 QLineEdit:focus,QComboBox:focus,QDateEdit:focus,QTimeEdit:focus,QDoubleSpinBox:focus,QTextEdit:focus{border-color:@faint}
 QLineEdit:disabled,QDateEdit:disabled,QTimeEdit:disabled{color:@faint}
@@ -60,18 +71,22 @@ QComboBox QAbstractItemView{background:@raised;border:1px solid @line2;outline:0
 
 QPushButton{background:@raised;border:1px solid @line;border-radius:6px;padding:6px 14px;color:@text}
 QPushButton:hover{background:@hover;border-color:@line2;color:@strong}
-QPushButton:pressed{background:@line}
+QPushButton:pressed{background:@select}
 QPushButton:focus{border-color:@faint}
-QPushButton#primary{background:@strong;color:@bg;border:none;font-weight:600}
-QPushButton#primary:hover{background:#cfcfcf}
-QPushButton#primary:pressed{background:#bdbdbd}
+QPushButton#primary{background:@accent;color:@on_accent;border:none;font-weight:600}
+QPushButton#primary:hover{background:@accent_hover}
+QPushButton#primary:pressed{background:@accent_press}
 QPushButton#ghost{background:transparent;border:none;padding:6px 10px}
 QPushButton#ghost:hover{background:@hover}
 QPushButton#icon{background:transparent;border:none;padding:0;border-radius:6px}
 QPushButton#icon:hover{background:@hover}
 QPushButton#seg{background:transparent;border:none;border-radius:5px;padding:4px 12px;color:@muted;font-size:9pt}
 QPushButton#seg:hover{color:@text}
-QPushButton#seg:checked{background:@line2;color:@strong}
+QPushButton#seg:checked{background:@select;color:@strong}
+QToolButton#tile{background:@raised;border:1px solid @line;border-radius:8px;padding:8px 2px 4px;color:@text;font-size:8.5pt}
+QToolButton#tile:hover{background:@hover;border-color:@line2;color:@strong}
+QToolButton#tile:pressed{background:@select}
+QToolButton#tile:focus{border-color:@faint}
 QFrame#segbox{background:@raised;border:1px solid @line;border-radius:7px}
 
 QListWidget#nav{background:@bg;border:none;outline:0}
@@ -111,10 +126,10 @@ QScrollBar::add-line,QScrollBar::sub-line,QScrollBar::add-page,QScrollBar::sub-p
 QCheckBox{spacing:9px}
 QCheckBox::indicator{width:16px;height:16px;border:1px solid @faint;border-radius:4px;background:@bg}
 QCheckBox::indicator:hover{border-color:@muted}
-QCheckBox::indicator:checked{background:@strong;border-color:@strong;image:url("@tick")}
+QCheckBox::indicator:checked{background:@accent;border-color:@accent;image:url("@tick")}
 QSlider::groove:horizontal{background:@line2;height:3px;border-radius:1px}
 QSlider::sub-page:horizontal{background:@muted;border-radius:1px}
-QSlider::handle:horizontal{background:@strong;width:14px;height:14px;margin:-6px 0;border-radius:7px}
+QSlider::handle:horizontal{background:@accent;width:14px;height:14px;margin:-6px 0;border-radius:7px}
 QProgressBar{background:@hover;border:none;border-radius:2px;max-height:4px;min-height:4px}
 QProgressBar::chunk{background:@faint;border-radius:2px}
 QProgressBar#over::chunk{background:@strong}
@@ -129,7 +144,7 @@ QDialog{background:@bg}
 QCalendarWidget QWidget#qt_calendar_navigationbar{background:@raised}
 QCalendarWidget QToolButton{background:transparent;color:@strong;border:none;padding:4px 8px}
 QCalendarWidget QToolButton:hover{background:@hover;border-radius:4px}
-QCalendarWidget QAbstractItemView{background:@bg;color:@text;selection-background-color:@line2;
+QCalendarWidget QAbstractItemView{background:@bg;color:@text;selection-background-color:@select;
   selection-color:@strong;outline:0}
 QCalendarWidget QAbstractItemView:disabled{color:@faint}
 """
@@ -139,7 +154,7 @@ def stylesheet():
     import icons
     s = QSS.replace("@ftext", family()).replace("@fdisp", family(True))
     s = s.replace("@chev", icons.png_path("chev_down", C["muted"], 12))
-    s = s.replace("@tick", icons.png_path("tick", C["bg"], 16))
+    s = s.replace("@tick", icons.png_path("tick", C["on_accent"], 16))
     for k, v in sorted(C.items(), key=lambda kv: -len(kv[0])):
         s = s.replace("@" + k, v)
     return s

@@ -1,7 +1,7 @@
 """The always-on-top floating widget: tasks, a timer/stopwatch/spending section, quick expense and shortcuts."""
 from datetime import date, timedelta
 
-from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QLayout, QLineEdit,
                                QPushButton, QVBoxLayout, QWidget)
@@ -11,6 +11,7 @@ from common import bus, money, month_series, open_target, parse_amount, shortcut
 from components import BarChart, TaskList, clear_layout, icon_button, label, rule, text_button
 from income import add_income
 from morph import Morph
+from shortcut_panel import ShortcutPanel
 from theme import C, family
 import transitions
 from timers import PomodoroView, StopwatchView
@@ -33,6 +34,8 @@ class FloatingWidget(QWidget):
         self._closing = False
         self._bare = False  # leaves the frame out while taking a picture
         self.morph = Morph(self)
+        self.shortcuts = ShortcutPanel(db)
+        self.shortcuts.close_requested.connect(lambda: self.set_shortcuts(False))
         self.collapsed = db.get("widget_collapsed") == "1"
 
         # header
@@ -40,6 +43,8 @@ class FloatingWidget(QWidget):
         logo.setPixmap(icons.pixmap("logo", C["strong"], 16))
         self.title = label("Smart Tracker", "brand")
         self.summary = label("", "caption")
+        self.b_sc = icon_button("grid", "Shortcuts", 26, 14)
+        self.b_sc.clicked.connect(lambda: self.set_shortcuts(not self.shortcuts.is_open))
         b_col = icon_button("minimize", "Collapse", 26, 14)
         b_open = icon_button("expand", "Open Smart Tracker", 26, 14)
         b_hide = icon_button("close", "Hide (Ctrl+Alt+T brings it back)", 26, 14)
@@ -52,7 +57,7 @@ class FloatingWidget(QWidget):
         head.addWidget(logo)
         head.addWidget(self.title)
         head.addStretch(1)
-        for b in (b_col, b_open, b_hide):
+        for b in (self.b_sc, b_col, b_open, b_hide):
             head.addWidget(b)
 
         # tasks
@@ -115,7 +120,7 @@ class FloatingWidget(QWidget):
         self.note.setPlaceholderText("Note")
         add = QPushButton()
         add.setObjectName("primary")
-        add.setIcon(icons.icon("plus", C["bg"], 14, C["bg"]))
+        add.setIcon(icons.icon("plus", C["on_accent"], 14, C["on_accent"]))
         add.setIconSize(QSize(14, 14))
         add.setFixedSize(32, 32)
         add.setToolTip("Add expense for today")
@@ -170,6 +175,7 @@ class FloatingWidget(QWidget):
 
     def apply_settings(self):
         self.setWindowOpacity(int(self.db.get("opacity")) / 100)
+        self.shortcuts.setWindowOpacity(int(self.db.get("opacity")) / 100)
         # only the window itself is transparent (rounded corners); children keep the app styles
         self.setStyleSheet(f"""
             QWidget#floatRoot{{background:transparent}}
@@ -403,6 +409,45 @@ class FloatingWidget(QWidget):
     def screen_area(self, rect):
         return (QGuiApplication.screenAt(rect.center()) or QGuiApplication.primaryScreen()).availableGeometry()
 
+    # -- shortcut panel beside the widget
+    def set_shortcuts(self, on):
+        self.db.set("widget_shortcuts", int(on))
+        if on:
+            self.panel_follows(self.geometry())
+        self.shortcuts.slide(on)
+
+    def panel_follows(self, rect):
+        self.shortcuts.follow(rect)
+
+    def settled(self):
+        """The widget has stopped moving or has just appeared: put the panel where it belongs."""
+        if self.isVisible() and not self._closing and not self.morph.isVisible():
+            self.panel_follows(self.geometry())
+            if self.db.get("widget_shortcuts") == "1":
+                self.shortcuts.slide(True)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        QTimer.singleShot(0, self.settled)
+
+    def moveEvent(self, e):
+        super().moveEvent(e)
+        if not self.morph.isVisible():
+            self.panel_follows(self.geometry())
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if not self.morph.isVisible():
+            self.panel_follows(self.geometry())
+
+    def dispose(self):
+        """Take the widget and its two helper windows down for good."""
+        self.morph.finish()
+        self.save_position()
+        for w in (self.shortcuts, self.morph, self):
+            w.hide()
+            w.deleteLater()
+
     # -- dragging / position
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton and self.db.get("widget_locked") != "1":
@@ -468,6 +513,8 @@ class FloatingWidget(QWidget):
         if not turning:
             self.end_resize()
         full = int(self.db.get("opacity")) / 100
+        if not show:
+            self.shortcuts.slide(False)  # comes back with the widget
         if not transitions.ENABLED:
             self.setWindowOpacity(full)
             if show:

@@ -1,4 +1,5 @@
 # Builds dist\smart-tracker.exe (single file, no console window).
+param([string]$Out = "dist")
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 Set-Location $root
@@ -14,8 +15,8 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed `
     --name smart-tracker `
     --icon "$root\assets\icon.ico" `
     --paths "$root\src" `
-    --distpath "$root\dist" --workpath "$root\build" --specpath "$root\build" `
+    --distpath "$root\$Out" --workpath "$root\build" --specpath "$root\build" `
     @ex `
     "$root\src\main.py"
 
-Write-Host "`nDone: $root\dist\smart-tracker.exe"
+Write-Host "`nDone: $root\$Out\smart-tracker.exe"

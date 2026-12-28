@@ -68,7 +68,7 @@ w = MainWindow(db)
 fw = FloatingWidget(db)
 fw.show()
 w.show()
-for i, name in enumerate(["overview", "expenses", "tasks", "timers", "shortcuts", "settings"]):
+for i, name in enumerate(["overview", "expenses", "tasks", "timers", "shortcuts", "settings", "appearance"]):
     w.nav.setCurrentRow(i)
     app.processEvents()
     w.grab().save(str(out / f"{name}.png"))

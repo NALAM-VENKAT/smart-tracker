@@ -1,0 +1,15 @@
+# generated
+__pycache__/
+*.pyc
+build/
+dist/
+dist-new/
+out/
+
+# personal data and local backups: never publish these
+*.db
+fonts/
+previous-version/
+
+# logs
+*.log

@@ -224,7 +224,7 @@ class Dial(QWidget):
             a = math.radians(i * 6 - 90)
             major = i % 5 == 0
             inner = outer - (16 if major else 10)
-            p.setPen(QPen(QColor(C["strong"] if i < self.lit else C["faint"] if major else C["bar"]),
+            p.setPen(QPen(QColor(C["accent"] if i < self.lit else C["faint"] if major else C["bar"]),
                           2.2 if major else 1.6, Qt.SolidLine, Qt.RoundCap))
             p.drawLine(QPointF(c.x() + inner * math.cos(a), c.y() + inner * math.sin(a)),
                        QPointF(c.x() + outer * math.cos(a), c.y() + outer * math.sin(a)))

@@ -123,6 +123,40 @@ class ShortcutDialog(QDialog):
                 self.group.currentText().strip() or "General", int(self.pinned.isChecked()))
 
 
+def add_shortcut(parent, db, group="General"):
+    d = ShortcutDialog(db, group=group, parent=parent)
+    if d.exec():
+        db.add_shortcut(*d.values())
+        bus.data_changed.emit()
+
+
+def shortcut_menu(parent, db, r, pos):
+    """Right-click menu for one shortcut (Shortcuts page and widget panel)."""
+    m = QMenu(parent)
+    a_open = m.addAction(icons.icon("expand", C["muted"], 14), "Open")
+    a_pin = m.addAction(icons.icon("dot", C["muted"], 14), "Unpin" if r["pinned"] else "Pin to widget")
+    a_edit = m.addAction(icons.icon("edit", C["muted"], 14), "Edit")
+    m.addSeparator()
+    a_del = m.addAction(icons.icon("trash", C["muted"], 14), "Delete")
+    act = m.exec(pos)
+    if act is None:
+        return
+    if act == a_open:
+        open_target(parent, r["target"])
+    elif act == a_pin:
+        db.update_shortcut(r["id"], r["name"], r["target"], r["group_name"], 0 if r["pinned"] else 1)
+        bus.data_changed.emit()
+    elif act == a_edit:
+        d = ShortcutDialog(db, row=r, parent=parent)
+        if d.exec():
+            db.update_shortcut(r["id"], *d.values())
+            bus.data_changed.emit()
+    elif act == a_del:
+        if QMessageBox.question(parent, "Delete shortcut", f"Delete “{r['name']}”?") == QMessageBox.Yes:
+            db.delete_shortcut(r["id"])
+            bus.data_changed.emit()
+
+
 class ShortcutList(QListWidget):
     launched = Signal(object)
     dropped = Signal(list)
@@ -226,10 +260,7 @@ class ShortcutsPage(QWidget):
         return self.group.currentText() if self.group.currentIndex() > 0 else "General"
 
     def add(self):
-        d = ShortcutDialog(self.db, group=self._current_group(), parent=self)
-        if d.exec():
-            self.db.add_shortcut(*d.values())
-            bus.data_changed.emit()
+        add_shortcut(self, self.db, self._current_group())
 
     def on_drop(self, targets):
         for t in targets:
@@ -238,27 +269,5 @@ class ShortcutsPage(QWidget):
 
     def menu(self, pos):
         it = self.list.itemAt(pos)
-        if not it:
-            return
-        r = it.data(Qt.UserRole)
-        m = QMenu(self)
-        a_open = m.addAction(icons.icon("expand", C["muted"], 14), "Open")
-        a_pin = m.addAction(icons.icon("dot", C["muted"], 14), "Unpin" if r["pinned"] else "Pin to widget")
-        a_edit = m.addAction(icons.icon("edit", C["muted"], 14), "Edit")
-        m.addSeparator()
-        a_del = m.addAction(icons.icon("trash", C["muted"], 14), "Delete")
-        act = m.exec(self.list.viewport().mapToGlobal(pos))
-        if act == a_open:
-            open_target(self, r["target"])
-        elif act == a_pin:
-            self.db.update_shortcut(r["id"], r["name"], r["target"], r["group_name"], 0 if r["pinned"] else 1)
-            bus.data_changed.emit()
-        elif act == a_edit:
-            d = ShortcutDialog(self.db, row=r, parent=self)
-            if d.exec():
-                self.db.update_shortcut(r["id"], *d.values())
-                bus.data_changed.emit()
-        elif act == a_del:
-            if QMessageBox.question(self, "Delete shortcut", f"Delete “{r['name']}”?") == QMessageBox.Yes:
-                self.db.delete_shortcut(r["id"])
-                bus.data_changed.emit()
+        if it:
+            shortcut_menu(self, self.db, it.data(Qt.UserRole), self.list.viewport().mapToGlobal(pos))
