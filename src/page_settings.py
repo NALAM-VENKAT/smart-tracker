@@ -1,4 +1,5 @@
 import os
+import sqlite3
 import sys
 from datetime import datetime
 
@@ -39,7 +40,7 @@ class SettingsPage(QWidget):
         self.currency.setMaxLength(4)
         self.opacity = QSlider(Qt.Horizontal)
         self.opacity.setRange(40, 100)
-        self.opacity.setValue(int(db.get("opacity")))
+        self.opacity.setValue(db.number("opacity", 40, 100))
         self.opacity.setFixedWidth(220)
         self.op_val = label(f"{self.opacity.value()}%", "muted")
         self.locked = QCheckBox("Keep the widget where it is")
@@ -141,7 +142,11 @@ class SettingsPage(QWidget):
         name = f"smart-tracker-backup-{datetime.now():%Y-%m-%d}.db"
         p, _ = QFileDialog.getSaveFileName(self, "Back up data", name, "Smart Tracker backup (*.db)")
         if p:
-            self.db.backup(p)
+            try:
+                self.db.backup(p)
+            except (OSError, ValueError, sqlite3.Error) as e:
+                QMessageBox.warning(self, "Couldn't back up", f"Your data was not saved there. Choose another place.\n\n{e}")
+                return
             QMessageBox.information(self, "Backed up", f"Your data was saved to\n{p}")
 
     def restore(self):
@@ -179,7 +184,7 @@ class SettingsPage(QWidget):
         for w in widgets:
             w.blockSignals(True)
         self.currency.setText(self.db.get("currency"))
-        self.opacity.setValue(int(self.db.get("opacity")))
+        self.opacity.setValue(self.db.number("opacity", 40, 100))
         self.op_val.setText(f"{self.opacity.value()}%")
         self.locked.setChecked(self.db.get("widget_locked") == "1")
         self.autostart.setChecked(self.db.get("autostart") == "1")

@@ -130,6 +130,8 @@ QCheckBox::indicator:checked{background:@accent;border-color:@accent;image:url("
 QSlider::groove:horizontal{background:@line2;height:3px;border-radius:1px}
 QSlider::sub-page:horizontal{background:@muted;border-radius:1px}
 QSlider::handle:horizontal{background:@accent;width:14px;height:14px;margin:-6px 0;border-radius:7px}
+QSlider::sub-page:horizontal:disabled{background:@line2}
+QSlider::handle:horizontal:disabled{background:@faint}
 QProgressBar{background:@hover;border:none;border-radius:2px;max-height:4px;min-height:4px}
 QProgressBar::chunk{background:@faint;border-radius:2px}
 QProgressBar#over::chunk{background:@strong}

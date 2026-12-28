@@ -1,6 +1,7 @@
 """Shared helpers: event bus, money formatting, spending series, opening shortcuts."""
 import os
 import re
+from html import escape
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from theme import C
 class Bus(QObject):
     data_changed = Signal()
     settings_changed = Signal()
+    layout_changed = Signal()  # Smart shortcut settings
     appearance_changed = Signal()  # theme or font: everything is drawn again
 
 
@@ -40,6 +42,11 @@ def parse_amount(text, currency=""):
         return None
     v = round(float(t), 2)
     return v if 0 < v <= 1e9 else None
+
+
+def plain(text):
+    """Tooltip text shown exactly as typed, even if it looks like HTML."""
+    return "<qt>" + escape(text).replace("\n", "<br>") + "</qt>" if "<" in text else text
 
 
 def money(db, v):
@@ -79,7 +86,7 @@ def month_series(db, month=None, today=None):
 
 def is_url(target):
     t = target.strip().lower()
-    return t.startswith(("http://", "https://", "www.", "mailto:"))
+    return t.startswith(("www.", "mailto:")) or bool(re.match(r"[a-z][a-z0-9+.\-]+://", t))
 
 
 def open_target(parent, target):

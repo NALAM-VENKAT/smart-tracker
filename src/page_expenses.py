@@ -246,7 +246,7 @@ class ExpensesPage(QWidget):
     def __init__(self, db):
         super().__init__()
         self.db = db
-        self.month = date.today().strftime("%Y-%m")
+        self.month = self.this_month = date.today().strftime("%Y-%m")
 
         prev = icon_button("chev_left", "Previous month")
         nxt = icon_button("chev_right", "Next month")
@@ -421,6 +421,11 @@ class ExpensesPage(QWidget):
         self.refresh()
 
     def refresh(self):
+        now = date.today().strftime("%Y-%m")
+        if now != self.this_month:  # a new month began while the app was open
+            if self.month == self.this_month:
+                self.month = now
+            self.this_month = now
         db = self.db
         self.mlabel.setText(month_label(self.month))
         cur = self.catf.currentData()
@@ -582,9 +587,15 @@ class ExpensesPage(QWidget):
         path, _ = QFileDialog.getSaveFileName(self, "Export expenses", "expenses.csv", "CSV files (*.csv)")
         if not path:
             return
-        with open(path, "w", newline="", encoding="utf-8-sig") as f:
-            w = csv.writer(f)
-            w.writerow(["Date", "Category", "Note", "Paid with", "Amount"])
-            for r in self.db.expenses():
-                w.writerow([r["date"], r["cat_name"] or "Uncategorized", r["note"], r["method"], f"{r['amount']:.2f}"])
+        try:
+            with open(path, "w", newline="", encoding="utf-8-sig") as f:
+                w = csv.writer(f)
+                w.writerow(["Date", "Category", "Note", "Paid with", "Amount"])
+                for r in self.db.expenses():
+                    w.writerow([r["date"], r["cat_name"] or "Uncategorized", r["note"], r["method"],
+                                f"{r['amount']:.2f}"])
+        except OSError as e:
+            QMessageBox.warning(self, "Couldn't export", f"The file couldn't be saved. If it is open in Excel, close it "
+                                f"and try again.\n\n{e}")
+            return
         QMessageBox.information(self, "Exported", f"All expenses were exported to\n{path}")

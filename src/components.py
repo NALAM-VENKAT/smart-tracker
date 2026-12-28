@@ -11,7 +11,9 @@ from theme import C, font
 
 # ---------- small helpers
 def label(text="", role=None, wrap=False):
-    lab = QLabel(text)
+    lab = QLabel()
+    lab.setTextFormat(Qt.PlainText)  # names and notes are shown as typed, never as HTML
+    lab.setText(text)
     if role:
         lab.setObjectName(role)
     lab.setWordWrap(wrap)
@@ -128,7 +130,7 @@ class MetaItem(QWidget):
         lay.setSpacing(4)
         ic = QLabel()
         ic.setPixmap(icons.pixmap(icon_name, C["strong"] if strong else C["faint"], 13))
-        t = QLabel(text)
+        t = label(text)
         t.setObjectName("strong" if strong else "caption")
         if strong:
             t.setStyleSheet("font-size:9pt")
@@ -143,6 +145,7 @@ class TaskRow(QWidget):
 
     def __init__(self, task, compact=False):
         super().__init__()
+        from common import plain
         from page_todo import due_text  # avoid import cycle at module load
         self.task_id = task["id"]
         self.setObjectName("taskRow")
@@ -153,7 +156,7 @@ class TaskRow(QWidget):
         self.check.setChecked(bool(task["done"]))
         self.check.toggled.connect(self._on_toggle)
 
-        self.title = QLabel(task["title"])
+        self.title = label(task["title"])
         self.title.setFont(font(10 if compact else 10.5))
         self.title.setWordWrap(not compact)
         self._style_title(bool(task["done"]))
@@ -185,7 +188,7 @@ class TaskRow(QWidget):
             fl.setToolTip("High priority")
             lay.addWidget(fl, 0, Qt.AlignTop)
         if task["notes"]:
-            self.setToolTip(task["notes"])
+            self.setToolTip(plain(task["notes"]))
 
     def _style_title(self, done):
         f = self.title.font()

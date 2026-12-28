@@ -87,6 +87,12 @@ def _draw(p, name, color):
         _poly(p, (14.5, 6), (8.5, 12), (14.5, 18))
     elif name == "chev_right":
         _poly(p, (9.5, 6), (15.5, 12), (9.5, 18))
+    elif name == "chev_up":
+        _poly(p, (6, 14.5), (12, 8.5), (18, 14.5))
+    elif name == "layout":
+        p.drawRoundedRect(QRectF(5, 3.5, 14, 17), 2.5, 2.5)
+        _poly(p, (5, 10.5), (19, 10.5))
+        _poly(p, (5, 15.5), (19, 15.5))
     elif name == "chev_down":
         _poly(p, (6, 9.5), (12, 15.5), (18, 9.5))
     elif name == "minimize":

@@ -1,4 +1,4 @@
-from PySide6.QtCore import QSize, QTimer
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow,
                                QStackedWidget, QVBoxLayout, QWidget)
 
@@ -8,6 +8,7 @@ from components import label
 from page_appearance import AppearancePage
 from page_expenses import ExpensesPage
 from page_home import HomePage
+from page_layout import LayoutPage
 from page_settings import SettingsPage
 from page_shortcuts import ShortcutsPage
 from page_todo import TodoPage
@@ -17,7 +18,8 @@ from transitions import Fade, cross_fade
 
 PAGES = [("Overview", "home", HomePage), ("Expenses", "card", ExpensesPage), ("Tasks", "tasks", TodoPage),
          ("Timers", "timer", TimersPage), ("Shortcuts", "link", ShortcutsPage), ("Settings", "settings", SettingsPage),
-         ("Appearance", "palette", AppearancePage)]
+         ("Appearance", "palette", AppearancePage),
+         ("Smart shortcut settings", "layout", LayoutPage)]
 
 
 class MainWindow(QMainWindow):
@@ -34,7 +36,7 @@ class MainWindow(QMainWindow):
     def build(self, row=0):
         side = QFrame()
         side.setObjectName("sidebar")
-        side.setFixedWidth(212)
+        side.setFixedWidth(228)
         brand = QHBoxLayout()
         brand.setSpacing(9)
         logo = QLabel()
@@ -46,6 +48,7 @@ class MainWindow(QMainWindow):
         self.nav.setObjectName("nav")
         self.nav.setIconSize(QSize(18, 18))
         self.nav.setSpacing(1)
+        self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.stack = QStackedWidget()
         for name, ic, cls in PAGES:
             self.nav.addItem(QListWidgetItem(icons.icon(ic, C["muted"], 18, C["strong"]), name))

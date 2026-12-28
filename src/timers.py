@@ -182,8 +182,13 @@ class TimeText(QWidget):
 
     def __init__(self, pt=24):
         super().__init__()
-        self._text, self.pt = "", pt
+        self._text = ""
+        self.set_size(pt)
+
+    def set_size(self, pt):
+        self.pt = pt
         self.setFixedHeight(int(QFontMetricsF(font(pt, QFont.DemiBold, display=True)).height()) + 2)
+        self.update()
 
     def text(self):
         return self._text
@@ -270,13 +275,26 @@ class TimerView(QWidget):
             self.bar.setRange(0, 60)
             self.bar.setTextVisible(False)
             lay.setSpacing(6)
+            lay.addStretch(1)
             lay.addWidget(self.caption)
             lay.addWidget(self.value)
             lay.addWidget(self.bar)
             lay.addSpacing(4)
         lay.addLayout(button_row(self.start, reset, *extra))
+        if not big:
+            lay.addStretch(1)
         model.changed.connect(self.refresh)
         self.refresh()
+
+    def set_space(self, height):
+        """Fill a given height in the widget, with bigger digits when there is room. None = natural size."""
+        self.setMinimumHeight(0)
+        self.setMaximumHeight(16777215)
+        self.value.set_size(24)
+        if height is not None:
+            spare = height - self.sizeHint().height()
+            self.value.set_size(max(24, min(56, 24 + int(spare * .3))))
+            self.setFixedHeight(height)
 
     def show_state(self, text, above, below, lit, running, started):
         if self.big:

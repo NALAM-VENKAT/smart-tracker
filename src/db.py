@@ -19,6 +19,7 @@ DEFAULT_SETTINGS = {
     "last_category": "",
     "theme": "developer",
     "font": "",  # a family from a font pack; empty = the Windows font
+    "widget_layout": "",  # Smart shortcut settings, as JSON
     "widget_shortcuts": "0",  # shortcut panel beside the widget
     "shortcut_filter": "all",
 }
@@ -58,6 +59,23 @@ CREATE TABLE IF NOT EXISTS shortcuts (
 """
 
 
+# what every backup has had since the first release
+BACKUP_COLUMNS = {
+    "settings": {"key", "value"},
+    "categories": {"id", "name", "color", "budget"},
+    "expenses": {"id", "amount", "category_id", "date", "note", "method"},
+    "tasks": {"id", "title", "notes", "list_name", "priority", "due", "repeat", "done", "completed_at", "reminded"},
+    "shortcuts": {"id", "name", "target", "group_name", "pinned"},
+}
+
+
+def like(text):
+    """A search pattern where % and _ mean themselves."""
+    for ch in "\\%_":
+        text = text.replace(ch, "\\" + ch)
+    return f"%{text}%"
+
+
 def data_dir() -> Path:
     base = os.environ.get("APPDATA") or str(Path.home())
     p = Path(base) / "smart-tracker"
@@ -76,8 +94,12 @@ class DB:
         self.path = Path(path) if path else data_dir() / "smart-tracker.db"
         self.con = sqlite3.connect(self.path)
         self.con.row_factory = sqlite3.Row
-        self.con.execute("PRAGMA foreign_keys=ON")
-        self._init()
+        try:
+            self.con.execute("PRAGMA foreign_keys=ON")
+            self._init()
+        except sqlite3.Error:
+            self.con.close()  # so a damaged file can be moved out of the way
+            raise
 
     def _init(self):
         self.con.executescript(SCHEMA)
@@ -103,6 +125,14 @@ class DB:
     def get(self, key):
         r = self.q("SELECT value FROM settings WHERE key=?", (key,))
         return r[0][0] if r else DEFAULT_SETTINGS.get(key, "")
+
+    def number(self, key, low, high):
+        """A whole-number setting, kept in range. A damaged value falls back to the default."""
+        try:
+            v = int(self.get(key))
+        except ValueError:
+            v = int(DEFAULT_SETTINGS[key])
+        return max(low, min(high, v))
 
     def set(self, key, value):
         self.x("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -152,8 +182,8 @@ class DB:
         if category_id:
             sql += " AND e.category_id=?"; args.append(category_id)
         if text:
-            sql += " AND (e.note LIKE ? OR e.method LIKE ? OR c.name LIKE ?)"
-            args += [f"%{text}%"] * 3
+            sql += " AND (e.note LIKE ? ESCAPE '\\' OR e.method LIKE ? ESCAPE '\\' OR c.name LIKE ? ESCAPE '\\')"
+            args += [like(text)] * 3
         return self.q(sql + " ORDER BY e.date DESC, e.id DESC", args)
 
     def month_total(self, month):
@@ -340,7 +370,7 @@ class DB:
         if group:
             sql += " AND group_name=?"; args.append(group)
         if text:
-            sql += " AND (name LIKE ? OR target LIKE ?)"; args += [f"%{text}%"] * 2
+            sql += " AND (name LIKE ? ESCAPE '\\' OR target LIKE ? ESCAPE '\\')"; args += [like(text)] * 2
         return self.q(sql + " ORDER BY pinned DESC, name COLLATE NOCASE", args)
 
     def pinned_shortcuts(self):
@@ -362,6 +392,8 @@ class DB:
 
     # -- backup / restore
     def backup(self, path):
+        if Path(path).resolve() == self.path.resolve():  # copying a database onto itself never finishes
+            raise ValueError("That is the file Smart Tracker is using. Choose another name or folder.")
         dest = sqlite3.connect(path)
         try:
             self.con.backup(dest)
@@ -369,10 +401,18 @@ class DB:
             dest.close()
 
     def restore(self, path):
+        """Replace everything with a backup, after checking that it really is one."""
+        if Path(path).resolve() == self.path.resolve():
+            raise ValueError("That is the file Smart Tracker is already using.")
         src = sqlite3.connect(path)
         try:
-            if not src.execute("SELECT name FROM sqlite_master WHERE name='expenses'").fetchone():
-                raise ValueError("This file is not a Smart Tracker backup.")
+            try:
+                sound = src.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+                have = {t: {r[1] for r in src.execute(f"PRAGMA table_info({t})")} for t in BACKUP_COLUMNS}
+            except sqlite3.DatabaseError:
+                sound, have = False, {}
+            if not sound or any(not cols <= have[t] for t, cols in BACKUP_COLUMNS.items()):
+                raise ValueError("This file is not a Smart Tracker backup, or it is damaged. Nothing was changed.")
             src.backup(self.con)
         finally:
             src.close()

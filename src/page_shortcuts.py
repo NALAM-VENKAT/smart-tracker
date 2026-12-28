@@ -1,4 +1,5 @@
 import os
+import re
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLineEdit,
@@ -23,7 +24,8 @@ def normalize_url(text):
     if not t:
         return t
     if "://" not in t and not t.lower().startswith("mailto:"):
-        t = "https://" + t
+        local = re.match(r"(localhost|127\.0\.0\.1)([:/]|$)", t, re.I)  # programs you run yourself rarely have https
+        t = ("http://" if local else "https://") + t
     return t
 
 

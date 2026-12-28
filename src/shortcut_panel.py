@@ -4,7 +4,7 @@ from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QToolButton, QVBoxLayout, QWidget
 
 import transitions
-from common import bus, matches_filter, open_target, shortcut_filters, shortcut_icon
+from common import bus, matches_filter, open_target, plain, shortcut_filters, shortcut_icon
 from components import clear_layout, icon_button, label, text_button
 from page_shortcuts import add_shortcut, shortcut_menu
 from theme import C
@@ -144,7 +144,7 @@ class ShortcutPanel(QWidget):
         b.ensurePolished()
         name = b.fontMetrics().elidedText(row["name"], Qt.ElideRight, TILE.width() - 12)
         b.setText(name.replace("&", "&&"))
-        b.setToolTip(f"{row['name']}\n{row['target']}")
+        b.setToolTip(plain(f"{row['name']}\n{row['target']}"))
         b.setCursor(Qt.PointingHandCursor)
         b.clicked.connect(lambda: open_target(self, row["target"]))
         b.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -169,6 +169,13 @@ class ShortcutPanel(QWidget):
             self.close_requested.emit()
         else:
             super().keyPressEvent(e)
+
+    def closeEvent(self, e):
+        if e.spontaneous():  # Alt+F4 closes it like the X button
+            e.ignore()
+            self.close_requested.emit()
+        else:
+            super().closeEvent(e)
 
     def add(self):
         key = self.filter.currentData() or ""

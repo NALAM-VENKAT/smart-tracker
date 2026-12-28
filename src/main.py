@@ -1,10 +1,13 @@
 """Smart Tracker: expenses + to-do + shortcuts, with an always-on-top floating widget."""
 import ctypes
 import os
+import sqlite3
 import sys
 import tempfile
+import traceback
 from ctypes import wintypes
-from datetime import date
+from datetime import date, datetime
+from pathlib import Path
 
 from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, QLockFile, QObject, Qt, QTimer
 from PySide6.QtGui import QAction
@@ -14,7 +17,7 @@ import icons
 import theme
 import themes
 from common import bus
-from db import DB
+from db import DB, data_dir
 from main_window import MainWindow
 from page_settings import set_autostart
 from timers import shared
@@ -44,6 +47,37 @@ class HotkeyFilter(QAbstractNativeEventFilter):
 
     def close(self):
         ctypes.windll.user32.UnregisterHotKey(None, HOTKEY_ID)
+
+
+def log_errors():
+    """Keep unexpected errors in errors.log beside the data; the finished app has no console to show them."""
+    def hook(kind, value, tb):
+        try:
+            path = data_dir() / "errors.log"
+            old = path.read_text(encoding="utf-8")[-50_000:] if path.exists() else ""
+            path.write_text(f"{old}\n{datetime.now():%Y-%m-%d %H:%M:%S}\n"
+                            + "".join(traceback.format_exception(kind, value, tb)), encoding="utf-8")
+        except OSError:
+            pass
+        sys.__excepthook__(kind, value, tb)
+
+    sys.excepthook = hook
+
+
+def open_db(path=None):
+    """Open the data. A damaged file is set aside, not deleted, so the app can still start."""
+    path = Path(path) if path else data_dir() / "smart-tracker.db"
+    try:
+        return DB(path)
+    except sqlite3.DatabaseError as e:
+        if not any(t in str(e) for t in ("not a database", "malformed")):
+            raise  # locked or unreadable: the data itself may be fine
+    aside = path.with_name(f"damaged-{datetime.now():%Y-%m-%d-%H%M%S}.db")
+    path.rename(aside)
+    db = DB(path)
+    QMessageBox.warning(None, "Your data couldn't be read", "The data file is damaged, so Smart Tracker started with an "
+                        f"empty one. If you have a backup, use Settings, Restore.\n\nThe damaged file was kept at\n{aside}")
+    return db
 
 
 def colorref(color):
@@ -110,6 +144,7 @@ class Shell(QObject):
 
 
 def main():
+    log_errors()
     app = QApplication(sys.argv)
     app.setApplicationName("Smart Tracker")
     app.setQuitOnLastWindowClosed(False)
@@ -124,7 +159,7 @@ def main():
                                 "Look for its icon in the system tray, or press Ctrl+Alt+T.")
         return 0
 
-    db = DB()
+    db = open_db()
     db.apply_recurring()
     if db.get("autostart") == "1" and getattr(sys, "frozen", False):
         try:
@@ -181,9 +216,12 @@ def main():
 
     # due-time reminders
     def check_reminders():
-        for t in db.due_reminders():
+        due = db.due_reminders()
+        for t in due:
             db.mark_reminded(t["id"])
             tray.showMessage("Task due", t["title"], QSystemTrayIcon.Information, 8000)
+        if due:
+            bus.data_changed.emit()  # show them as overdue
 
     timer = QTimer()
     timer.timeout.connect(check_reminders)

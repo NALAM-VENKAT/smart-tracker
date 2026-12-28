@@ -3,20 +3,23 @@ from datetime import date, timedelta
 
 from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen, QPixmap, QRegion
-from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QLayout, QLineEdit,
+from PySide6.QtWidgets import (QComboBox, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit,
                                QPushButton, QVBoxLayout, QWidget)
 
 import icons
-from common import bus, money, month_series, open_target, parse_amount, shortcut_icon, toggle_task, week_series
+from common import bus, money, month_series, open_target, parse_amount, plain, shortcut_icon, toggle_task, week_series
 from components import BarChart, TaskList, clear_layout, icon_button, label, rule, text_button
 from income import add_income
+import widget_layout as wl
 from morph import Morph
 from shortcut_panel import ShortcutPanel
 from theme import C, family
 import transitions
 from timers import PomodoroView, StopwatchView
 
-WIDTH = 340
+PIN, PIN_GAP = 34, 5  # pinned shortcut buttons
+CHART = 96
+NO_LIMIT = 16777215
 PANELS = [("Timer (Pomodoro)", "pomodoro"), ("Stopwatch", "stopwatch"), ("Amount used", "amount")]
 
 
@@ -93,7 +96,7 @@ class FloatingWidget(QWidget):
         figs.addWidget(self.spend_total, 0, Qt.AlignBottom)
         figs.addWidget(self.spend_note, 0, Qt.AlignBottom)
         figs.addStretch(1)
-        self.chart = BarChart(96)
+        self.chart = BarChart(CHART)
         spend = QWidget()
         spl = QVBoxLayout(spend)
         spl.setContentsMargins(0, 0, 0, 0)
@@ -133,32 +136,33 @@ class FloatingWidget(QWidget):
         for w in (self.amount, self.cat, self.note, add):
             erow.addWidget(w)
 
-        self.sc_row = QHBoxLayout()
-        self.sc_row.setSpacing(6)
+        self.sc_grid = QGridLayout()
+        self.sc_grid.setContentsMargins(0, 0, 0, 0)
+        self.sc_grid.setSpacing(PIN_GAP)
+        self.sc_grid.setAlignment(Qt.AlignLeft | Qt.AlignTop)
 
+        # the four parts; apply_layout puts them in the user's order with lines between them
+        self.parts = {k: QWidget() for k in wl.PARTS}
+        for key, items in (("tasks", (th, self.tasks, self.task_in)), ("section", (sh, *self.sections.values())),
+                           ("expense", (erow,)), ("shortcuts", (self.sc_grid,))):
+            box = QVBoxLayout(self.parts[key])
+            box.setContentsMargins(0, 0, 0, 0)
+            box.setSpacing(8)
+            for item in items:
+                box.addWidget(item) if isinstance(item, QWidget) else box.addLayout(item)
         self.body = QWidget()
-        self.body.setFixedWidth(WIDTH - 32)
-        bl = QVBoxLayout(self.body)
-        bl.setContentsMargins(0, 0, 0, 0)
-        bl.setSpacing(8)
-        bl.addLayout(th)
-        bl.addWidget(self.tasks)
-        bl.addWidget(self.task_in)
-        bl.addSpacing(6)
-        bl.addWidget(rule())
-        bl.addSpacing(6)
-        bl.addLayout(sh)
-        for w in self.sections.values():
-            bl.addWidget(w)
-        bl.addSpacing(2)
-        bl.addLayout(erow)
-        self.sc_wrap = QWidget()
-        sw = QVBoxLayout(self.sc_wrap)
-        sw.setContentsMargins(0, 6, 0, 0)
-        sw.setSpacing(12)
-        sw.addWidget(rule())
-        sw.addLayout(self.sc_row)
-        bl.addWidget(self.sc_wrap)
+        self.body_box = QVBoxLayout(self.body)
+        self.body_box.setContentsMargins(0, 0, 0, 0)
+        self.body_box.setSpacing(8)
+        self.lines = {}
+        for key in wl.PARTS:
+            line = QWidget()
+            ll = QVBoxLayout(line)
+            ll.setContentsMargins(0, 5, 0, 5)
+            ll.addWidget(rule())
+            self.lines[key] = line
+        self.layout_ = wl.load(db)
+        self.wide = self.layout_["width"]
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 12, 16, 16)
@@ -170,12 +174,13 @@ class FloatingWidget(QWidget):
 
         bus.data_changed.connect(self.refresh)
         bus.settings_changed.connect(self.apply_settings)
+        bus.layout_changed.connect(self.change_layout)
         self.apply_settings()
         self.restore_position()
 
     def apply_settings(self):
-        self.setWindowOpacity(int(self.db.get("opacity")) / 100)
-        self.shortcuts.setWindowOpacity(int(self.db.get("opacity")) / 100)
+        self.setWindowOpacity(self.db.number("opacity", 40, 100) / 100)
+        self.shortcuts.setWindowOpacity(self.db.number("opacity", 40, 100) / 100)
         # only the window itself is transparent (rounded corners); children keep the app styles
         self.setStyleSheet(f"""
             QWidget#floatRoot{{background:transparent}}
@@ -185,8 +190,9 @@ class FloatingWidget(QWidget):
         """)
         self.amount.setPlaceholderText(self.db.get("currency") + " 0.00")
         self.collapsed = self.db.get("widget_collapsed") == "1"
-        self.range.setCurrentIndex(int(self.db.get("widget_range") or 0))
+        self.range.setCurrentIndex(self.db.number("widget_range", 0, 1))
         self.panel.setCurrentIndex(max(0, self.panel.findData(self.db.get("widget_panel"))))
+        self.apply_layout()
         self.refresh()
 
     def paintEvent(self, _):
@@ -211,7 +217,6 @@ class FloatingWidget(QWidget):
         self.summary.setVisible(self.collapsed)
 
         self.tasks.set_tasks(rows[:20])
-        self.tasks.setFixedHeight(min(176, max(40, self.tasks.content_height())))
 
         self.refresh_chart()
         for key, w in self.sections.items():
@@ -225,25 +230,98 @@ class FloatingWidget(QWidget):
         self.cat.setCurrentIndex(max(0, self.cat.findData(db.default_category())))
         self.cat.blockSignals(False)
 
-        clear_layout(self.sc_row)
-        pins = db.pinned_shortcuts()[:8]
-        for r in pins:
+        self.fit()
+        self.b_col.setIcon(icons.icon("chev_down" if self.collapsed else "minimize", C["muted"], 14, C["strong"]))
+        self.b_col.setToolTip("Expand" if self.collapsed else "Collapse")
+        self.apply_state()
+
+    # -- layout chosen in Smart shortcut settings
+    def apply_layout(self):
+        """Put the parts in order."""
+        lo = self.layout_ = wl.load(self.db)
+        self.wide = lo["width"]
+        self.body.setFixedWidth(self.wide - 32)
+        while self.body_box.count():
+            self.body_box.takeAt(0)
+        for key in lo["order"]:
+            self.body_box.addWidget(self.lines[key])
+            self.body_box.addWidget(self.parts[key])
+
+    def change_layout(self):
+        self.end_resize()
+        before = self.geometry()
+        self.anchor(before)
+        self.apply_layout()
+        self.fit()
+        self.apply_state()
+        self.hold_corner(before)
+
+    def fit(self):
+        """Give every part its height: whatever its content needs, or the user's share."""
+        lo = self.layout_
+        pins = self.db.pinned_shortcuts()
+        shown = [k for k in lo["order"] if k not in lo["hidden"] and (k != "shortcuts" or pins)]
+        before = None
+        for key in lo["order"]:
+            self.parts[key].setVisible(key in shown)
+            # a line above every part but the first; quick expense sits right under the spending it adds to
+            self.lines[key].setVisible(key in shown and before is not None and (before, key) != ("section", "expense"))
+            before = key if key in shown else before
+
+        timers = [self.sections["pomodoro"], self.sections["stopwatch"]]
+        for part in self.parts.values():
+            part.setMinimumHeight(0)
+            part.setMaximumHeight(NO_LIMIT)
+        for t in timers:
+            t.set_space(None)
+        self.chart.setFixedHeight(CHART)
+        self.tasks.setFixedHeight(min(176, max(40, self.tasks.content_height())))
+        columns = (self.wide - 32 + PIN_GAP) // (PIN + PIN_GAP)
+        row = 32 + PIN_GAP
+        if not lo["custom"]:
+            self.show_pins(pins[:8], columns)
+            return
+
+        self.show_pins(pins[:1], columns)
+        spend = self.sections["amount"]
+        around_tasks = self.parts["tasks"].sizeHint().height() - self.tasks.height()
+        around_chart = spend.sizeHint().height() - CHART
+        picker = max(self.panel.sizeHint().height(), self.range.sizeHint().height()) + 8
+        least = {"tasks": around_tasks + 40, "shortcuts": 32,
+                 "section": picker + max(around_chart + 56, *(t.sizeHint().height() for t in timers))}
+        sized = [k for k in shown if k in wl.SIZED]
+        for k in sized:
+            self.parts[k].setFixedHeight(least[k])
+        self.body_box.invalidate()
+        lay = self.layout()
+        margins = lay.contentsMargins()
+        frame = margins.top() + margins.bottom() + lay.itemAt(0).sizeHint().height() + lay.spacing()
+        fixed = frame + self.body_box.sizeHint().height() - sum(least[k] for k in sized)
+        total = min(lo["height"], self.screen_area(self.geometry()).height() - 16)
+        size = wl.heights(lo, sized, total - fixed, least)
+        for k in sized:
+            self.parts[k].setFixedHeight(size[k])
+        if "tasks" in size:
+            self.tasks.setFixedHeight(size["tasks"] - around_tasks)
+        if "section" in size:
+            self.chart.setFixedHeight(size["section"] - picker - around_chart)
+            for t in timers:
+                t.set_space(size["section"] - picker)
+        if "shortcuts" in size:
+            self.show_pins(pins[:max(1, (size["shortcuts"] + PIN_GAP) // row) * columns], columns)
+
+    def show_pins(self, pins, columns):
+        clear_layout(self.sc_grid)
+        for i, r in enumerate(pins):
             b = QPushButton()
             b.setIcon(shortcut_icon(r, 16))
             b.setIconSize(QSize(16, 16))
-            b.setFixedSize(34, 32)
+            b.setFixedSize(PIN, 32)
             b.setStyleSheet("padding:0")
-            b.setToolTip(f"{r['name']}\n{r['target']}")
+            b.setToolTip(plain(f"{r['name']}\n{r['target']}"))
             b.setCursor(Qt.PointingHandCursor)
             b.clicked.connect(lambda _=False, t=r["target"]: open_target(self, t))
-            self.sc_row.addWidget(b)
-        self.sc_row.addStretch(1)
-        self.sc_wrap.setVisible(bool(pins))
-
-        self.body.setVisible(not self.collapsed)
-        self.b_col.setIcon(icons.icon("chev_down" if self.collapsed else "minimize", C["muted"], 14, C["strong"]))
-        self.b_col.setToolTip("Expand" if self.collapsed else "Collapse")
-        self.adjustSize()
+            self.sc_grid.addWidget(b, i // columns, i % columns)
 
     def refresh_chart(self):
         db = self.db
@@ -369,7 +447,7 @@ class FloatingWidget(QWidget):
 
     def stage(self, rect, a):
         """Where the stand-in window sits: big enough for every size the widget takes."""
-        w, h = max(WIDTH, rect.width()), a.height()
+        w, h = max(self.wide, rect.width()), a.height()
         return QRect(rect.right() + 1 - w if self.morph.right else rect.x(),
                      rect.bottom() + 1 - h if self.morph.bottom else rect.y(), w, h)
 
@@ -382,7 +460,8 @@ class FloatingWidget(QWidget):
     def apply_state(self):
         self.summary.setVisible(self.collapsed)
         self.body.setVisible(not self.collapsed)
-        self.body.layout().activate()  # inner sizes first, or the outer one is measured stale
+        for w in (*self.sections.values(), *self.parts.values(), self.body):  # inner sizes first, or the outer is stale
+            w.layout().activate()
         self.layout().activate()
         self.adjustSize()
 
@@ -400,7 +479,7 @@ class FloatingWidget(QWidget):
     def reveal(self):
         """Swap the stand-in for the real window."""
         self.repaint()
-        self.setWindowOpacity(int(self.db.get("opacity")) / 100)
+        self.setWindowOpacity(self.db.number("opacity", 40, 100) / 100)
 
     def end_resize(self):
         """Jump to the end of any motion."""
@@ -439,6 +518,13 @@ class FloatingWidget(QWidget):
         super().resizeEvent(e)
         if not self.morph.isVisible():
             self.panel_follows(self.geometry())
+
+    def closeEvent(self, e):
+        if e.spontaneous():  # Alt+F4: hide like the X button does, so the app knows it is hidden
+            e.ignore()
+            self.hide_requested.emit()
+        else:
+            super().closeEvent(e)
 
     def dispose(self):
         """Take the widget and its two helper windows down for good."""
@@ -512,7 +598,7 @@ class FloatingWidget(QWidget):
         turning = m.running and m.mode == "show"
         if not turning:
             self.end_resize()
-        full = int(self.db.get("opacity")) / 100
+        full = self.db.number("opacity", 40, 100) / 100
         if not show:
             self.shortcuts.slide(False)  # comes back with the widget
         if not transitions.ENABLED:
@@ -542,4 +628,4 @@ class FloatingWidget(QWidget):
     def _hidden(self):
         self.hide()
         self._closing = False
-        self.setWindowOpacity(int(self.db.get("opacity")) / 100)
+        self.setWindowOpacity(self.db.number("opacity", 40, 100) / 100)
