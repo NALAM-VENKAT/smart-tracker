@@ -5,6 +5,12 @@ always-on-top **floating widget** you can drag anywhere on screen. Everything st
 
 ![Overview](docs/overview.png)
 
+## Videos
+- [How to install it and check that it works](docs/installation-video.mp4) (1 minute)
+- [A tour of the features](docs/features-video.mp4) (2 minutes)
+
+The videos have on-screen text and no sound.
+
 ## Features
 - **Expenses**: income, spending and what remains, for this week or the month. Budgets and recurring expenses.
 - **Tasks**: due times with reminders, priorities, daily, weekly and monthly repeats.
