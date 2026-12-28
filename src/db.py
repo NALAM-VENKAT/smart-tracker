@@ -19,6 +19,7 @@ DEFAULT_SETTINGS = {
     "last_category": "",
     "theme": "developer",
     "font": "",  # a family from a font pack; empty = the Windows font
+    "sidebar_small": "0",  # 1 = icons only
     "hotkey": "Ctrl+Alt+T",
     "focus_minutes": "25",
     "break_minutes": "5",

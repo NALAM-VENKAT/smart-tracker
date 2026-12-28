@@ -25,6 +25,7 @@ always-on-top **floating widget** you can drag anywhere on screen. Everything st
 - Run `smart-tracker.exe`. Windows may warn about an unknown publisher because the app is not code-signed;
   choose *More info*, then *Run anyway*, or build it yourself as shown below.
 - **Ctrl + Alt + T** shows or hides the widget from anywhere. You can pick other keys in Settings.
+- The arrow at the top of the sidebar, or **Ctrl + B**, shrinks it to icons.
 - Closing the main window keeps the app and widget running in the tray. Quit from the tray menu.
 - Your data is in `%APPDATA%\smart-tracker\smart-tracker.db`, and font packs are in the `fonts` folder beside it.
   It is backed up every day to the `backups` folder, keeping 7 days, and you can back up or restore from Settings.
@@ -47,6 +48,7 @@ python tools\appearance_test.py out
 python tools\layout_test.py out
 python tools\bugs_test.py out
 python tools\features_test.py out
+python tools\sidebar_test.py out
 ```
 
 ## Layout
