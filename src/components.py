@@ -238,10 +238,12 @@ class TaskList(QScrollArea):
             row.open_requested.connect(self.open_requested)
             row.menu_requested.connect(self.menu_requested)
             self.box.addWidget(row)
+            row.show()  # a row that is not shown yet counts as empty when the list is measured
         if not rows:
             e = label(self.empty_text, "muted")
             e.setContentsMargins(8, 10, 8, 10)
             self.box.addWidget(e)
+            e.show()
         self.box.addStretch(1)
 
     def content_height(self):

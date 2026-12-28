@@ -326,6 +326,7 @@ class FloatingWidget(QWidget):
             b.setCursor(Qt.PointingHandCursor)
             b.clicked.connect(lambda _=False, t=r["target"]: open_target(self, t))
             self.sc_grid.addWidget(b, i // columns, i % columns)
+            b.show()  # counted in the height straight away
 
     def refresh_chart(self):
         db = self.db

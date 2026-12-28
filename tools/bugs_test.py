@@ -10,6 +10,8 @@ from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 import common
+from datetime import date
+
 import main as app_main
 import page_expenses
 import transitions
@@ -145,6 +147,25 @@ from widget import FloatingWidget
 
 FloatingWidget(d).dispose()
 home = w.stack.widget(0)
+
+# the widget's task list and pinned shortcuts keep their full height after a change
+from common import bus
+
+t = fresh()
+f = FloatingWidget(t)
+f.show()
+wait(100)
+for n in range(1, 4):
+    t.add_task(f"Task {n}", due=date.today().isoformat())
+    t.add_shortcut(f"Site {n}", "https://example.com", "General", 1)
+    bus.data_changed.emit()
+    now = f.size()
+    wait(80)
+    need = f.tasks.content_height()
+    assert need >= 30 * n and f.tasks.height() == max(40, need), (n, f.tasks.height(), need)
+    assert f.size() == now, "the widget changed size late"
+f.grab().save(str(out / "widget_tasks.png"))
+f.dispose()
 home.refresh()
 assert any(b.text() == "R&&D <b>" for b in home.findChildren(QPushButton))
 import page_settings
@@ -159,8 +180,6 @@ warn, page_settings.QMessageBox.warning = page_settings.QMessageBox.warning, lam
 s.autostart.setChecked(True)
 assert not s.autostart.isChecked() and d.get("autostart") == "0"
 page_settings.set_autostart, page_settings.QMessageBox.warning = real, warn
-from datetime import date
-
 from db import add_months
 
 old = d.path.with_name("old.db")
