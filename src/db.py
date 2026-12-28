@@ -19,6 +19,12 @@ DEFAULT_SETTINGS = {
     "last_category": "",
     "theme": "developer",
     "font": "",  # a family from a font pack; empty = the Windows font
+    "hotkey": "Ctrl+Alt+T",
+    "focus_minutes": "25",
+    "break_minutes": "5",
+    "update_check": "1",
+    "update_day": "",  # last day it looked
+    "update_found": "",  # newest version seen
     "widget_layout": "",  # Smart shortcut settings, as JSON
     "widget_shortcuts": "0",  # shortcut panel beside the widget
     "shortcut_filter": "all",

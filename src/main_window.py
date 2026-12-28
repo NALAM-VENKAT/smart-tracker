@@ -2,6 +2,7 @@ from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow,
                                QStackedWidget, QVBoxLayout, QWidget)
 
+import hotkey
 import icons
 import transitions
 from components import label
@@ -55,7 +56,7 @@ class MainWindow(QMainWindow):
             self.stack.addWidget(cls(self.db))
         self.nav.currentRowChanged.connect(lambda i: cross_fade(self.stack, lambda: self.stack.setCurrentIndex(i)))
         self.nav.setCurrentRow(row)
-        hint = label("Ctrl+Alt+T shows or hides the floating widget", "caption", True)
+        hint = label(f"{hotkey.current(self.db)} shows or hides the floating widget", "caption", True)
         sl = QVBoxLayout(side)
         sl.setContentsMargins(14, 22, 14, 18)
         sl.setSpacing(0)

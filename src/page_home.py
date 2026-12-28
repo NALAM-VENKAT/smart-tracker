@@ -2,12 +2,15 @@ import calendar
 from datetime import date, timedelta
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QPushButton, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLineEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
+import icons
+import quickadd
 from common import bus, money, month_series, open_target, shortcut_icon, toggle_task, week_series
 from components import BarChart, Segmented, TaskList, clear_layout, label, rule
 from page_expenses import month_add
 from page_todo import edit_task, task_menu
+from theme import C
 
 
 class Figure(QWidget):
@@ -31,6 +34,19 @@ class HomePage(QWidget):
         super().__init__()
         self.db = db
         self.title = label("", "pageTitle")
+
+        self.quick = QLineEdit()
+        self.quick.setPlaceholderText("Quick add: 120 lunch, or call mom tomorrow 5pm")
+        self.quick.addAction(icons.icon("plus", C["faint"], 16), QLineEdit.LeadingPosition)
+        self.quick.setMaximumWidth(460)
+        self.quick.setMinimumWidth(380)
+        self.quick.returnPressed.connect(self.quick_add)
+        self.quick.textChanged.connect(self.show_hint)
+        self.quick_hint = label("", "caption")
+        qrow = QHBoxLayout()
+        qrow.setSpacing(12)
+        qrow.addWidget(self.quick, 1)
+        qrow.addWidget(self.quick_hint, 1)
 
         self.f_today, self.f_week, self.f_month = Figure("Today"), Figure("This week"), Figure("This month")
         figs = QHBoxLayout()
@@ -94,7 +110,9 @@ class HomePage(QWidget):
         lay.setContentsMargins(32, 26, 32, 24)
         lay.setSpacing(0)
         lay.addWidget(self.title)
-        lay.addSpacing(22)
+        lay.addSpacing(14)
+        lay.addLayout(qrow)
+        lay.addSpacing(20)
         lay.addLayout(figs)
         lay.addSpacing(26)
         lay.addWidget(rule())
@@ -114,6 +132,16 @@ class HomePage(QWidget):
     def showEvent(self, e):
         self.refresh()
         super().showEvent(e)
+
+    def show_hint(self):
+        self.quick_hint.setText(quickadd.describe(self.db, quickadd.parse(self.db, self.quick.text())))
+
+    def quick_add(self):
+        item = quickadd.parse(self.db, self.quick.text())
+        if item:
+            quickadd.save(self.db, item)
+            self.quick.clear()
+            bus.data_changed.emit()
 
     def on_toggle(self, tid, done):
         toggle_task(self.db, tid, done)

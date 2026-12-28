@@ -8,7 +8,9 @@ always-on-top **floating widget** you can drag anywhere on screen. Everything st
 ## Features
 - **Expenses**: income, spending and what remains, for this week or the month. Budgets and recurring expenses.
 - **Tasks**: due times with reminders, priorities, daily, weekly and monthly repeats.
-- **Timers**: Pomodoro (25 min focus, 5 min break) and a stopwatch.
+- **Quick add**: type `120 lunch` or `call mom tomorrow 5pm` on the Overview page or the widget. It shows how the line
+  was understood before you press Enter.
+- **Timers**: Pomodoro (25 min focus and 5 min break, or your own times) and a stopwatch.
 - **Shortcuts**: sites, apps, files and folders. The grid button on the widget slides out a 4 x 2 panel with a
   category dropdown.
 - **Smart shortcut settings**: choose what the floating widget shows, in what order, and how much of its height each
@@ -22,10 +24,13 @@ always-on-top **floating widget** you can drag anywhere on screen. Everything st
 ## Use it
 - Run `smart-tracker.exe`. Windows may warn about an unknown publisher because the app is not code-signed;
   choose *More info*, then *Run anyway*, or build it yourself as shown below.
-- **Ctrl + Alt + T** shows or hides the widget from anywhere.
+- **Ctrl + Alt + T** shows or hides the widget from anywhere. You can pick other keys in Settings.
 - Closing the main window keeps the app and widget running in the tray. Quit from the tray menu.
 - Your data is in `%APPDATA%\smart-tracker\smart-tracker.db`, and font packs are in the `fonts` folder beside it.
-  Back up the data from Settings (font packs are not part of a backup).
+  It is backed up every day to the `backups` folder, keeping 7 days, and you can back up or restore from Settings.
+  Font packs are not part of a backup.
+- Once a day the app asks GitHub whether a newer version exists. It sends nothing about you, and you can turn it off in
+  Settings. That is the only time it goes online.
 
 ## Build it yourself
 Needs Windows 10 or 11 and Python 3.10 or newer.
@@ -41,6 +46,7 @@ python tools\panel_test.py out
 python tools\appearance_test.py out
 python tools\layout_test.py out
 python tools\bugs_test.py out
+python tools\features_test.py out
 ```
 
 ## Layout

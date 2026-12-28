@@ -6,7 +6,9 @@ from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen, QPixmap, QReg
 from PySide6.QtWidgets import (QComboBox, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit,
                                QPushButton, QVBoxLayout, QWidget)
 
+import hotkey
 import icons
+import quickadd
 from common import bus, money, month_series, open_target, parse_amount, plain, shortcut_icon, toggle_task, week_series
 from components import BarChart, TaskList, clear_layout, icon_button, label, rule, text_button
 from income import add_income
@@ -50,7 +52,7 @@ class FloatingWidget(QWidget):
         self.b_sc.clicked.connect(lambda: self.set_shortcuts(not self.shortcuts.is_open))
         b_col = icon_button("minimize", "Collapse", 26, 14)
         b_open = icon_button("expand", "Open Smart Tracker", 26, 14)
-        b_hide = icon_button("close", "Hide (Ctrl+Alt+T brings it back)", 26, 14)
+        b_hide = icon_button("close", f"Hide ({hotkey.current(db)} brings it back)", 26, 14)
         b_col.clicked.connect(self.toggle_collapse)
         b_open.clicked.connect(self.open_app.emit)
         b_hide.clicked.connect(self.hide_requested.emit)
@@ -73,7 +75,8 @@ class FloatingWidget(QWidget):
         self.tasks.toggled.connect(self.on_toggle)
         self.tasks.open_requested.connect(lambda _: self.open_app.emit())
         self.task_in = QLineEdit()
-        self.task_in.setPlaceholderText("Add a task")
+        self.task_in.setPlaceholderText("Add a task, or an expense like 120 lunch")
+        self.task_in.textChanged.connect(self.show_hint)
         self.task_in.addAction(icons.icon("plus", C["faint"], 14), QLineEdit.LeadingPosition)
         self.task_in.returnPressed.connect(self.add_task)
 
@@ -211,7 +214,8 @@ class FloatingWidget(QWidget):
         db = self.db
         rows = db.tasks_for_widget()
         today_spend = db.spend_on(date.today().isoformat())
-        self.task_count.setText(f"{len(rows)} open" if rows else "")
+        self.open_text = f"{len(rows)} open" if rows else ""
+        self.show_hint()
         self.summary.setText(f"{len(rows)} open {'task' if len(rows) == 1 else 'tasks'}, "
                              f"{money(db, today_spend)} spent today")
         self.summary.setVisible(self.collapsed)
@@ -379,10 +383,15 @@ class FloatingWidget(QWidget):
     def on_toggle(self, tid, done):
         toggle_task(self.db, tid, done)
 
+    def show_hint(self, *_):
+        """While typing, show how the line will be saved; otherwise the number of open tasks."""
+        item = quickadd.parse(self.db, self.task_in.text())
+        self.task_count.setText(quickadd.describe(self.db, item) or self.open_text)
+
     def add_task(self):
-        t = self.task_in.text().strip()
-        if t:
-            self.db.add_task(t, due=date.today().isoformat())
+        item = quickadd.parse(self.db, self.task_in.text())
+        if item:
+            quickadd.save(self.db, item)
             self.task_in.clear()
             bus.data_changed.emit()
 

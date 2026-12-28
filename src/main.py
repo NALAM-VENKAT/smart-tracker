@@ -5,48 +5,25 @@ import sqlite3
 import sys
 import tempfile
 import traceback
-from ctypes import wintypes
 from datetime import date, datetime
 from pathlib import Path
 
-from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, QLockFile, QObject, Qt, QTimer
-from PySide6.QtGui import QAction
+from PySide6.QtCore import QEvent, QLockFile, QObject, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QAction, QDesktopServices
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon, QWidget
 
+import backups
+import hotkey
 import icons
 import theme
 import themes
 from common import bus
 from db import DB, data_dir
 from main_window import MainWindow
-from page_settings import set_autostart
+from page_settings import apply_minutes, set_autostart
 from timers import shared
+from updates import Updates, page as update_page
 from widget import FloatingWidget
-
-WM_HOTKEY = 0x0312
-MOD_ALT, MOD_CONTROL, MOD_NOREPEAT = 0x1, 0x2, 0x4000
-HOTKEY_ID = 0x5354
-
-
-class HotkeyFilter(QAbstractNativeEventFilter):
-    """Global Ctrl+Alt+T via the Win32 RegisterHotKey API."""
-
-    def __init__(self, callback):
-        super().__init__()
-        self.callback = callback
-        self.ok = bool(ctypes.windll.user32.RegisterHotKey(None, HOTKEY_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
-                                                           ord("T")))
-
-    def nativeEventFilter(self, event_type, message):
-        if event_type == b"windows_generic_MSG":
-            msg = wintypes.MSG.from_address(int(message))
-            if msg.message == WM_HOTKEY and msg.wParam == HOTKEY_ID:
-                self.callback()
-                return True, 0
-        return False, 0
-
-    def close(self):
-        ctypes.windll.user32.UnregisterHotKey(None, HOTKEY_ID)
 
 
 def log_errors():
@@ -76,7 +53,7 @@ def open_db(path=None):
     path.rename(aside)
     db = DB(path)
     QMessageBox.warning(None, "Your data couldn't be read", "The data file is damaged, so Smart Tracker started with an "
-                        f"empty one. If you have a backup, use Settings, Restore.\n\nThe damaged file was kept at\n{aside}")
+                        f"empty one. To get your data back, use Settings, Restore: the daily backups are there.\n\nThe damaged file was kept at\n{aside}")
     return db
 
 
@@ -113,6 +90,7 @@ class TitleBars(QObject):
 
 class Shell(QObject):
     """Holds the main window and the floating widget, and draws both again when the theme or font changes."""
+    redrawn = Signal()
 
     def __init__(self, app, db, title_bars):
         super().__init__()
@@ -141,6 +119,7 @@ class Shell(QObject):
         if self.db.get("widget_visible") == "1":
             self.widget.show()
         self.title_bars.refresh()
+        self.redrawn.emit()
 
 
 def main():
@@ -156,11 +135,13 @@ def main():
     lock = QLockFile(os.path.join(tempfile.gettempdir(), "smart-tracker.lock"))
     if not lock.tryLock(200):
         QMessageBox.information(None, "Smart Tracker", "Smart Tracker is already running.\n"
-                                "Look for its icon in the system tray, or press Ctrl+Alt+T.")
+                                "Look for its icon in the system tray.")
         return 0
 
     db = open_db()
+    backups.run(db)
     db.apply_recurring()
+    apply_minutes(db)
     if db.get("autostart") == "1" and getattr(sys, "frozen", False):
         try:
             set_autostart(True)  # keeps the startup entry current (new options, moved exe)
@@ -179,7 +160,10 @@ def main():
     tray.setToolTip("Smart Tracker")
     menu = QMenu()
     a_open = QAction("Open Smart Tracker", menu)
-    a_widget = QAction("Show or hide widget\tCtrl+Alt+T", menu)
+    a_widget = QAction(menu)
+    name_widget = lambda: a_widget.setText(f"Show or hide widget\t{hotkey.current(db)}")  # noqa: E731
+    name_widget()
+    shell.redrawn.connect(name_widget)
     a_quit = QAction("Quit", menu)
     a_open.triggered.connect(window.show_front)
     a_widget.triggered.connect(shell.toggle_widget)
@@ -187,7 +171,7 @@ def main():
     def quit_app():
         window.closing_for_real = True
         shell.widget.save_position()
-        hotkey.close()
+        hotkey.active.close()
         tray.hide()
         app.quit()
 
@@ -201,11 +185,11 @@ def main():
                            else shell.toggle_widget() if r == QSystemTrayIcon.Trigger else None)
     tray.show()
 
-    hotkey = HotkeyFilter(shell.toggle_widget)
-    app.installNativeEventFilter(hotkey)
-    if not hotkey.ok:
-        tray.showMessage("Smart Tracker", "Ctrl+Alt+T is used by another app, so the global hotkey is off. "
-                         "Use the tray icon instead.", QSystemTrayIcon.Warning, 6000)
+    hotkey.active = hotkey.Hotkey(shell.toggle_widget, hotkey.current(db))
+    app.installNativeEventFilter(hotkey.active)
+    if not hotkey.active.ok:
+        tray.showMessage("Smart Tracker", f"{hotkey.current(db)} is used by another app. "
+                         "Choose another combination in Settings.", QSystemTrayIcon.Warning, 6000)
 
     # Pomodoro phase changes, shown even while the window is hidden
     def pomodoro_notice(title, message):
@@ -213,6 +197,21 @@ def main():
         tray.showMessage(title, message, QSystemTrayIcon.Information, 8000)
 
     shared().pomodoro.phase_ended.connect(pomodoro_notice)
+
+    # a newer version: say so once, then keep a button in Settings
+    updates = Updates(db)
+    offer = [False]  # whether the message on screen is about an update
+
+    def update_notice(number):
+        offer[0] = True
+        tray.showMessage("Update available", f"Smart Tracker {number} is out. Click here to see it.",
+                         QSystemTrayIcon.Information, 8000)
+        QTimer.singleShot(20_000, lambda: offer.__setitem__(0, False))
+        bus.appearance_changed.emit()
+
+    updates.found.connect(update_notice)
+    tray.messageClicked.connect(lambda: offer[0] and QDesktopServices.openUrl(QUrl(update_page())))
+    QTimer.singleShot(8_000, updates.check)
 
     # due-time reminders
     def check_reminders():
@@ -234,6 +233,8 @@ def main():
     def check_day():
         if date.today() != seen[0]:
             seen[0] = date.today()
+            backups.run(db)
+            updates.check()
             db.apply_recurring()
             bus.data_changed.emit()
 

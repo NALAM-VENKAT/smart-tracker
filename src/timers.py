@@ -10,8 +10,7 @@ from components import Segmented, label, text_button
 from theme import C, font
 from transitions import cross_fade
 
-FOCUS_SECONDS = 25 * 60
-BREAK_SECONDS = 5 * 60
+FOCUS_MINUTES, BREAK_MINUTES = 25, 5
 
 
 class Stopwatch:
@@ -66,7 +65,7 @@ class StopwatchTimer(QObject):
 
 
 class Pomodoro(QObject):
-    """25 minutes of focus, then a 5 minute break, then it waits for the next start."""
+    """Focus, then a break, then it waits for the next start. 25 and 5 minutes unless changed in Settings."""
     changed = Signal()
     phase_ended = Signal(str, str)  # notification title and message
 
@@ -74,6 +73,8 @@ class Pomodoro(QObject):
         super().__init__()
         self.watch = Stopwatch(clock)
         self.on_break = False
+        self.focus, self.rest = FOCUS_MINUTES, BREAK_MINUTES
+        self.minutes = self.focus  # length of the phase in progress
         self.done_count = 0  # focus sessions finished since the app started
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
@@ -83,7 +84,14 @@ class Pomodoro(QObject):
         return self.watch.running
 
     def length(self):
-        return BREAK_SECONDS if self.on_break else FOCUS_SECONDS
+        return self.minutes * 60
+
+    def set_times(self, focus, rest):
+        """New lengths. A phase already under way keeps the length it started with."""
+        self.focus, self.rest = focus, rest
+        if self.watch.elapsed() == 0:
+            self.minutes = rest if self.on_break else focus
+        self.changed.emit()
 
     def remaining(self):
         return max(0.0, self.length() - self.watch.elapsed())
@@ -98,10 +106,11 @@ class Pomodoro(QObject):
         self.changed.emit()
 
     def reset(self):
-        """Back to a fresh 25 minutes."""
+        """Back to a fresh focus phase."""
         self.timer.stop()
         self.watch.reset()
         self.on_break = False
+        self.minutes = self.focus
         self.changed.emit()
 
     def skip(self):
@@ -112,16 +121,17 @@ class Pomodoro(QObject):
         if self.running and self.remaining() <= 0:
             if self.on_break:
                 self._switch(keep_running=False)
-                self.phase_ended.emit("Break over", "Press Start when you're ready for the next 25 minutes.")
+                self.phase_ended.emit("Break over", f"Press Start when you're ready for the next {self.focus} minutes.")
             else:
                 self.done_count += 1
                 self._switch(keep_running=True)
-                self.phase_ended.emit("Focus session done", "Take a 5 minute break. It has started.")
+                self.phase_ended.emit("Focus session done", f"Take a {self.rest} minute break. It has started.")
         else:
             self.changed.emit()
 
     def _switch(self, keep_running):
         self.on_break = not self.on_break
+        self.minutes = self.rest if self.on_break else self.focus
         self.watch.reset()
         if keep_running:
             self.watch.start()
@@ -317,7 +327,7 @@ class PomodoroView(TimerView):
     def refresh(self):
         p = self.model
         done = f"{p.done_count} done" if p.done_count else ""
-        self.show_state(countdown_text(p.remaining()), "5 minute break" if p.on_break else "25 minute focus", done,
+        self.show_state(countdown_text(p.remaining()), f"{p.minutes} minute {'break' if p.on_break else 'focus'}", done,
                         math.floor(60 * (1 - p.remaining() / p.length())), p.running, p.watch.elapsed() > 0)
 
 

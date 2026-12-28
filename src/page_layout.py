@@ -3,6 +3,7 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QCheckBox, QFrame, QGridLayout, QHBoxLayout, QScrollArea, QSlider, QVBoxLayout, QWidget
 
+import hotkey
 import widget_layout as wl
 from common import bus
 from components import Segmented, clear_layout, icon_button, label, rule, text_button
@@ -124,7 +125,7 @@ class LayoutPage(QWidget):
         lay.setSpacing(0)
         lay.addWidget(label("Smart shortcut settings", "pageTitle"))
         lay.addSpacing(4)
-        lay.addWidget(label("Choose how the floating widget (Ctrl+Alt+T) looks. Changes show on it straight away.",
+        lay.addWidget(label(f"Choose how the floating widget ({hotkey.current(db)}) looks. Changes show on it straight away.",
                             "caption", True))
         lay.addSpacing(24)
         lay.addLayout(cols, 1)
