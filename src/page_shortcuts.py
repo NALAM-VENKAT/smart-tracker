@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QForm
                                QWidget)
 
 import icons
-from common import bus, default_name, is_url, open_target, shortcut_icon
+from common import bus, default_name, is_url, open_target, plain, shortcut_icon
 from components import Segmented, dialog_buttons, label, text_button
 from theme import C
 
@@ -253,7 +253,7 @@ class ShortcutsPage(QWidget):
             it = QListWidgetItem(shortcut_icon(r, 26), r["name"])
             it.setData(Qt.UserRole, dict(r))
             it.setTextAlignment(Qt.AlignHCenter | Qt.AlignTop)
-            it.setToolTip(f"{r['target']}\n{r['group_name']}{', pinned' if r['pinned'] else ''}")
+            it.setToolTip(plain(f"{r['target']}\n{r['group_name']}{', pinned' if r['pinned'] else ''}"))
             it.setSizeHint(QSize(142, 100))
             self.list.addItem(it)
         self.empty.setVisible(not rows and not self.search.text())

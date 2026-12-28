@@ -31,15 +31,16 @@ class Updates(QObject):
     def __init__(self, db, url=None):
         super().__init__()
         self.db, self.url = db, url
+        self.asking = False
         self.net = QNetworkAccessManager(self)
         self.net.finished.connect(self._done)
 
     def check(self):
         """Ask GitHub, unless it is switched off, already done today, or there is nowhere to ask."""
         today = date.today().isoformat()
-        if not version.REPO or self.db.get("update_check") != "1" or self.db.get("update_day") == today:
+        if self.asking or not version.REPO or self.db.get("update_check") != "1" or self.db.get("update_day") == today:
             return False
-        self.db.set("update_day", today)
+        self.asking = True
         req = QNetworkRequest(QUrl(self.url or f"https://api.github.com/repos/{version.REPO}/releases/latest"))
         req.setHeader(QNetworkRequest.UserAgentHeader, "smart-tracker")
         req.setTransferTimeout(15_000)
@@ -47,9 +48,13 @@ class Updates(QObject):
         return True
 
     def _done(self, reply):
+        self.asking = False
         reply.deleteLater()
+        if reply.attribute(QNetworkRequest.HttpStatusCodeAttribute) is None:
+            return  # offline: the next check tries again
+        self.db.set("update_day", date.today().isoformat())
         if reply.error() != QNetworkReply.NoError:
-            return  # offline: look again tomorrow
+            return  # for example, no release yet
         try:
             tag = json.loads(bytes(reply.readAll()))["tag_name"]
         except (ValueError, KeyError, TypeError):

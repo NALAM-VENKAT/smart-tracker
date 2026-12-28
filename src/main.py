@@ -10,7 +10,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, QLockFile, QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices
-from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon, QWidget
+from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QComboBox, QMenu, QMessageBox, QSlider,
+                               QSystemTrayIcon, QWidget)
 
 import backups
 import hotkey
@@ -88,6 +89,16 @@ class TitleBars(QObject):
                 self.paint(w)
 
 
+class WheelGuard(QObject):
+    """The mouse wheel scrolls the page. It never changes a slider, number or dropdown that is under the pointer."""
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Wheel and isinstance(obj, (QSlider, QAbstractSpinBox, QComboBox)):
+            event.ignore()  # goes on to the page behind it
+            return True
+        return False
+
+
 class Shell(QObject):
     """Holds the main window and the floating widget, and draws both again when the theme or font changes."""
     redrawn = Signal()
@@ -131,8 +142,11 @@ def main():
     app.setFont(theme.font(10))
     title_bars = TitleBars()
     app.installEventFilter(title_bars)
+    wheel_guard = WheelGuard()
+    app.installEventFilter(wheel_guard)
 
     lock = QLockFile(os.path.join(tempfile.gettempdir(), "smart-tracker.lock"))
+    lock.setStaleLockTime(0)  # the app runs for days; only a crashed copy leaves a stale lock
     if not lock.tryLock(200):
         QMessageBox.information(None, "Smart Tracker", "Smart Tracker is already running.\n"
                                 "Look for its icon in the system tray.")
@@ -191,34 +205,39 @@ def main():
         tray.showMessage("Smart Tracker", f"{hotkey.current(db)} is used by another app. "
                          "Choose another combination in Settings.", QSystemTrayIcon.Warning, 6000)
 
+    offer = [False]  # whether the last message was about an update
+
+    def notify(title, message):
+        offer[0] = False
+        tray.showMessage(title, message, QSystemTrayIcon.Information, 8000)
+
     # Pomodoro phase changes, shown even while the window is hidden
     def pomodoro_notice(title, message):
         QApplication.beep()
-        tray.showMessage(title, message, QSystemTrayIcon.Information, 8000)
+        notify(title, message)
 
     shared().pomodoro.phase_ended.connect(pomodoro_notice)
 
     # a newer version: say so once, then keep a button in Settings
     updates = Updates(db)
-    offer = [False]  # whether the message on screen is about an update
 
     def update_notice(number):
+        notify("Update available", f"Smart Tracker {number} is out. Click here to see it.")
         offer[0] = True
-        tray.showMessage("Update available", f"Smart Tracker {number} is out. Click here to see it.",
-                         QSystemTrayIcon.Information, 8000)
-        QTimer.singleShot(20_000, lambda: offer.__setitem__(0, False))
-        bus.appearance_changed.emit()
 
     updates.found.connect(update_notice)
     tray.messageClicked.connect(lambda: offer[0] and QDesktopServices.openUrl(QUrl(update_page())))
     QTimer.singleShot(8_000, updates.check)
+    update_timer = QTimer()  # looks once a day; this only tries again after being offline
+    update_timer.timeout.connect(updates.check)
+    update_timer.start(3_600_000)
 
     # due-time reminders
     def check_reminders():
         due = db.due_reminders()
         for t in due:
             db.mark_reminded(t["id"])
-            tray.showMessage("Task due", t["title"], QSystemTrayIcon.Information, 8000)
+            notify("Task due", t["title"])
         if due:
             bus.data_changed.emit()  # show them as overdue
 
@@ -234,7 +253,6 @@ def main():
         if date.today() != seen[0]:
             seen[0] = date.today()
             backups.run(db)
-            updates.check()
             db.apply_recurring()
             bus.data_changed.emit()
 

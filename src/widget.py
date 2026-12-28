@@ -588,8 +588,11 @@ class FloatingWidget(QWidget):
     def restore_position(self):
         x, y = self.db.get("widget_x"), self.db.get("widget_y")
         pos = None
-        if x != "" and y != "":
+        try:
             pos = QPoint(int(x), int(y))
+        except (ValueError, OverflowError):
+            pass  # first start, or a damaged setting
+        if pos:
             if not any(s.availableGeometry().contains(pos) for s in QGuiApplication.screens()):
                 pos = None
         if pos is None:

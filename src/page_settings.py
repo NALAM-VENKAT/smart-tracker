@@ -126,11 +126,10 @@ class SettingsPage(QWidget):
         about = [("Version", label(version.VERSION, "strong"))]
         if version.REPO:
             about.append(("", self.updates))
-            new = updates.available(db)
-            if new:
-                get = text_button(f"Get version {new}")
-                get.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(updates.page())))
-                about.append(("", get))
+            self.get_new = text_button("")
+            self.get_new.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(updates.page())))
+            self.show_update()
+            about.append(("", self.get_new))
         backup = text_button("Back up")
         restore = text_button("Restore")
         daily = text_button("Daily backups", ghost=True)
@@ -177,6 +176,17 @@ class SettingsPage(QWidget):
         for w in (self.focus, self.rest):
             w.valueChanged.connect(self.on_minutes)
         self.updates.toggled.connect(lambda v: self.save("update_check", int(v)))
+
+    def showEvent(self, e):
+        self.show_update()
+        super().showEvent(e)
+
+    def show_update(self):
+        """A button for the newer version, once one has been found."""
+        if version.REPO:
+            new = updates.available(self.db)
+            self.get_new.setText(f"Get version {new}")
+            self.get_new.setHidden(not new)
 
     def minutes(self, key, most):
         s = QSpinBox()
@@ -225,6 +235,7 @@ class SettingsPage(QWidget):
             self.save("autostart", int(on))
         except Exception as e:  # noqa: BLE001
             QMessageBox.warning(self, "Couldn't change startup", f"Windows refused the change: {e}")
+            self.load()  # the tick goes back to what is true
 
     def backup(self):
         name = f"smart-tracker-backup-{datetime.now():%Y-%m-%d}.db"
@@ -261,6 +272,7 @@ class SettingsPage(QWidget):
         self.db.restore(path)
         for k, v in own.items():
             self.db.set(k, v)
+        self.db.apply_recurring()  # the months since the backup was made
         apply_minutes(self.db)
         self.load()
         bus.data_changed.emit()

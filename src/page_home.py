@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLineEdit, QPush
 
 import icons
 import quickadd
-from common import bus, money, month_series, open_target, shortcut_icon, toggle_task, week_series
+from common import bus, money, month_series, open_target, plain, shortcut_icon, toggle_task, week_series
 from components import BarChart, Segmented, TaskList, clear_layout, label, rule
 from page_expenses import month_add
 from page_todo import edit_task, task_menu
@@ -180,10 +180,10 @@ class HomePage(QWidget):
         clear_layout(self.sc_grid)
         pins = db.pinned_shortcuts()
         for i, r in enumerate(pins[:10]):
-            b = QPushButton(r["name"])
+            b = QPushButton(r["name"].replace("&", "&&"))
             b.setIcon(shortcut_icon(r))
             b.setIconSize(QSize(16, 16))
-            b.setToolTip(r["target"])
+            b.setToolTip(plain(r["target"]))
             b.setCursor(Qt.PointingHandCursor)
             b.setStyleSheet("text-align:left;padding:8px 12px")
             b.clicked.connect(lambda _=False, t=r["target"]: open_target(self, t))

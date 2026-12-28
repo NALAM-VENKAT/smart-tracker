@@ -167,13 +167,19 @@ class Fake(BaseHTTPRequestHandler):
 server = HTTPServer(("127.0.0.1", 0), Fake)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 assert updates.number("v1.10.0") > updates.number("1.9") and updates.number("beta") is None
+version.REPO = ""
 u = updates.Updates(d, f"http://127.0.0.1:{server.server_port}/")
 seen = []
 u.found.connect(seen.append)
 assert not u.check(), "looked for updates with no repository set"
 version.REPO = "example/smart-tracker"
-assert u.check() and not u.check(), "more than one look a day"
+gone = updates.Updates(d, "http://127.0.0.1:1/")
+assert gone.check()
+wait(2600)
+assert d.get("update_day") == "", "offline counted as a look"
+assert u.check() and not u.check(), "asked twice at once"
 wait(700)
+assert not u.check(), "more than one look a day"
 assert seen == ["1.10.0"] and updates.available(d) == "1.10.0", seen
 for reply in ({"tag_name": "v0.9.0"}, {"tag_name": "v1.10.0"}, {}, {"tag_name": None}, []):
     d.set("update_day", "")

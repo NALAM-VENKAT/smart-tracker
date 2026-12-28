@@ -4,7 +4,7 @@ import tempfile
 from datetime import date
 from pathlib import Path
 
-from testkit import app, errors, fresh, iso, out
+from testkit import app, errors, fresh, iso, out, wait
 
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QFileDialog, QMessageBox
@@ -107,5 +107,68 @@ assert not f.shortcuts.is_open and d.get("widget_shortcuts") == "0"
 f.closeEvent(AltF4())
 assert not f.isVisible() and d.get("widget_visible") == "0"
 QCoreApplication.processEvents()
+# the mouse wheel must not change controls it passes over
+from PySide6.QtCore import QPoint, QPointF
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QPushButton
+
+import main as app_main
+from main_window import MainWindow
+
+guard = app_main.WheelGuard()
+app.installEventFilter(guard)
+d = fresh()
+w = MainWindow(d)
+w.resize(1000, 640)
+w.show()
+
+
+def wheel(target):  # through the window, as Windows sends it
+    QTest.wheelEvent(w.windowHandle(), QPointF(target.mapTo(w, target.rect().center())), QPoint(0, -120))
+    wait(50)
+
+
+w.nav.setCurrentRow(5)
+wait(400)
+s = w.stack.widget(5)
+for control in (s.focus, s.rest, s.opacity):
+    was = control.value()
+    s.scroller.verticalScrollBar().setValue(0)
+    wheel(control)
+    assert control.value() == was, control
+    assert s.scroller.verticalScrollBar().value() > 0, "page did not scroll"
+
+# "&" in a name, damaged position, refused startup change, recurring expenses after a restore
+d.add_shortcut("R&D <b>", "https://example.com/?a=<b>", "General", 1)
+d.set("widget_x", "abc")
+from widget import FloatingWidget
+
+FloatingWidget(d).dispose()
+home = w.stack.widget(0)
+home.refresh()
+assert any(b.text() == "R&&D <b>" for b in home.findChildren(QPushButton))
+import page_settings
+
+
+def refuse(on):
+    raise OSError("no")
+
+
+real, page_settings.set_autostart = page_settings.set_autostart, refuse
+warn, page_settings.QMessageBox.warning = page_settings.QMessageBox.warning, lambda *a: None
+s.autostart.setChecked(True)
+assert not s.autostart.isChecked() and d.get("autostart") == "0"
+page_settings.set_autostart, page_settings.QMessageBox.warning = real, warn
+from datetime import date
+
+from db import add_months
+
+old = d.path.with_name("old.db")
+d.add_recurring(50, None, "sub", "", 1, add_months(date.today(), -2).strftime("%Y-%m"))
+d.backup(old)
+s.restore_from(old)
+assert len(d.expenses(text="sub")) == 2, "months since the backup are missing"
+app.processEvents()
+
 assert not errors, errors
 print("BUGS OK")
