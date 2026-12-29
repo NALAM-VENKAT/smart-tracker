@@ -2,7 +2,7 @@ import os
 import re
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLineEdit,
                                QListView, QListWidget, QListWidgetItem, QMenu, QMessageBox, QSizePolicy, QVBoxLayout,
                                QWidget)
@@ -126,8 +126,30 @@ class ShortcutDialog(QDialog):
                 self.group.currentText().strip() or "General", int(self.pinned.isChecked()))
 
 
+def place_below(d, parent):
+    """A window opened from the widget or its shortcut grid goes underneath them and in front, never behind."""
+    host = parent.window() if parent else None
+    if not host or not host.windowFlags() & Qt.WindowStaysOnTopHint:
+        return
+    d.setWindowFlag(Qt.WindowStaysOnTopHint)
+    d.adjustSize()
+    g = host.frameGeometry()
+    a = (QGuiApplication.screenAt(g.center()) or QGuiApplication.primaryScreen()).availableGeometry()
+    w, h = max(d.width(), d.minimumWidth()), d.height() + 40  # with its title bar
+    x = max(a.left(), min(g.center().x() - w // 2, a.right() + 1 - w))
+    if g.bottom() + 8 + h <= a.bottom():
+        y = g.bottom() + 8
+    elif g.top() - 8 - h >= a.top():  # no room underneath
+        y = g.top() - 8 - h
+    else:  # nor above: beside it
+        y = max(a.top(), min(g.top(), a.bottom() + 1 - h))
+        x = g.left() - 8 - w if g.left() - 8 - w >= a.left() else min(g.right() + 8, a.right() + 1 - w)
+    d.move(x, y)
+
+
 def add_shortcut(parent, db, group="General"):
     d = ShortcutDialog(db, group=group, parent=parent)
+    place_below(d, parent)
     if d.exec():
         db.add_shortcut(*d.values())
         bus.data_changed.emit()

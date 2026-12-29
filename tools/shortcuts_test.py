@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QMessageBox
 import common
 import logos
 from common import bus
-from page_shortcuts import ShortcutsPage
+from page_shortcuts import ShortcutDialog, ShortcutsPage, place_below
 from widget import FloatingWidget
 
 
@@ -91,6 +91,20 @@ dark = out / "dark.png"
 dark.write_bytes(png("#101010"))
 corner = lambda bg: logos.icon(dark, bg).pixmap(64, 64).toImage().pixelColor(32, 2).name()  # noqa: E731
 assert corner("#000000") == "#f2f2f2" and corner("#ffffff") == "#101010"
+
+# the New shortcut window opens in front of the grid, underneath it when there is room
+area = app.primaryScreen().availableGeometry()
+widget.shortcuts.show()
+widget.shortcuts.move(area.left() + 200, area.top())
+wait(100)
+d = ShortcutDialog(db, parent=widget.shortcuts)
+place_below(d, widget.shortcuts)
+d.show()
+wait(100)
+assert d.windowFlags() & Qt.WindowStaysOnTopHint
+assert not d.frameGeometry().intersects(widget.shortcuts.frameGeometry()), (d.frameGeometry(), widget.shortcuts.frameGeometry())
+assert d.frameGeometry().top() > widget.shortcuts.frameGeometry().bottom()
+d.close()
 
 opened = []
 common.QDesktopServices.openUrl = lambda u: opened.append(u) or True
