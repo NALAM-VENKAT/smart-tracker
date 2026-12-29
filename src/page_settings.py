@@ -69,6 +69,8 @@ class SettingsPage(QWidget):
         self.rest = self.minutes("break_minutes", 60)
         self.updates = QCheckBox("Tell me when a new version is out")
         self.updates.setChecked(db.get("update_check") == "1")
+        self.logos = QCheckBox("Download website logos for shortcuts")
+        self.logos.setChecked(db.get("site_logos") == "1")
 
         page = QWidget()
         self.scroller = QScrollArea()
@@ -121,7 +123,7 @@ class SettingsPage(QWidget):
         section("Pomodoro", "A timer that is already running keeps its length.",
                 [("Focus", self.focus), ("Break", self.rest)])
         section("General", "Currency is used for every amount in the app.",
-                [("Currency symbol", self.currency), ("", self.autostart)])
+                [("Currency symbol", self.currency), ("", self.autostart), ("", self.logos)])
 
         about = [("Version", label(version.VERSION, "strong"))]
         if version.REPO:
@@ -176,6 +178,11 @@ class SettingsPage(QWidget):
         for w in (self.focus, self.rest):
             w.valueChanged.connect(self.on_minutes)
         self.updates.toggled.connect(lambda v: self.save("update_check", int(v)))
+        self.logos.toggled.connect(self.on_logos)
+
+    def on_logos(self, on):
+        self.save("site_logos", int(on))
+        bus.data_changed.emit()  # fetches any that are missing
 
     def showEvent(self, e):
         self.show_update()
@@ -282,7 +289,7 @@ class SettingsPage(QWidget):
 
     def load(self):
         """Show the stored settings without saving them back."""
-        widgets = (self.currency, self.opacity, self.locked, self.autostart, self.focus, self.rest, self.updates)
+        widgets = (self.currency, self.opacity, self.locked, self.autostart, self.focus, self.rest, self.updates, self.logos)
         for w in widgets:
             w.blockSignals(True)
         self.currency.setText(self.db.get("currency"))
@@ -293,5 +300,6 @@ class SettingsPage(QWidget):
         self.focus.setValue(self.db.number("focus_minutes", 1, 180))
         self.rest.setValue(self.db.number("break_minutes", 1, 60))
         self.updates.setChecked(self.db.get("update_check") == "1")
+        self.logos.setChecked(self.db.get("site_logos") == "1")
         for w in widgets:
             w.blockSignals(False)

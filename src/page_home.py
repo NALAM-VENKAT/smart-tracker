@@ -10,6 +10,7 @@ from common import bus, money, month_series, open_target, plain, shortcut_icon, 
 from components import BarChart, Segmented, TaskList, clear_layout, label, rule
 from page_expenses import month_add
 from page_todo import edit_task, task_menu
+from page_shortcuts import shortcut_menu
 from theme import C
 
 
@@ -187,6 +188,9 @@ class HomePage(QWidget):
             b.setCursor(Qt.PointingHandCursor)
             b.setStyleSheet("text-align:left;padding:8px 12px")
             b.clicked.connect(lambda _=False, t=r["target"]: open_target(self, t))
+            b.setContextMenuPolicy(Qt.CustomContextMenu)
+            b.customContextMenuRequested.connect(
+                lambda pos, b=b, r=dict(r): shortcut_menu(self, self.db, r, b.mapToGlobal(pos)))
             self.sc_grid.addWidget(b, i // 5, i % 5)
         if not pins:
             self.sc_grid.addWidget(label("Right-click a shortcut on the Shortcuts page and choose Pin to show it here.",

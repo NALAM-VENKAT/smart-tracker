@@ -37,7 +37,9 @@ The videos have on-screen text and no sound.
   It is backed up every day to the `backups` folder, keeping 7 days, and you can back up or restore from Settings.
   Font packs are not part of a backup.
 - Once a day the app asks GitHub whether a newer version exists. It sends nothing about you, and you can turn it off in
-  Settings. That is the only time it goes online.
+  Settings.
+- For a website shortcut, the app asks that website for its logo once and saves it on your PC. You can turn this off in
+  Settings. Apart from these two, the app does not go online.
 
 ## Build it yourself
 Needs Windows 10 or 11 and Python 3.10 or newer.

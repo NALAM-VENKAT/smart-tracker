@@ -15,6 +15,7 @@ from income import add_income
 import widget_layout as wl
 from morph import Morph
 from shortcut_panel import ShortcutPanel
+from page_shortcuts import shortcut_menu
 from theme import C, family
 import transitions
 from timers import PomodoroView, StopwatchView
@@ -325,6 +326,9 @@ class FloatingWidget(QWidget):
             b.setToolTip(plain(f"{r['name']}\n{r['target']}"))
             b.setCursor(Qt.PointingHandCursor)
             b.clicked.connect(lambda _=False, t=r["target"]: open_target(self, t))
+            b.setContextMenuPolicy(Qt.CustomContextMenu)
+            b.customContextMenuRequested.connect(
+                lambda pos, b=b, r=dict(r): shortcut_menu(self, self.db, r, b.mapToGlobal(pos)))
             self.sc_grid.addWidget(b, i // columns, i % columns)
             b.show()  # counted in the height straight away
 

@@ -20,6 +20,7 @@ import theme
 import themes
 from common import bus
 from db import DB, data_dir
+from logos import Fetcher
 from main_window import MainWindow
 from page_settings import apply_minutes, set_autostart
 from timers import shared
@@ -231,6 +232,11 @@ def main():
     update_timer = QTimer()  # looks once a day; this only tries again after being offline
     update_timer.timeout.connect(updates.check)
     update_timer.start(3_600_000)
+
+    # website logos for shortcuts: at start, after a change, and hourly in case the PC was offline
+    site_logos = Fetcher(db)
+    QTimer.singleShot(2_000, site_logos.check)
+    update_timer.timeout.connect(site_logos.check)
 
     # due-time reminders
     def check_reminders():

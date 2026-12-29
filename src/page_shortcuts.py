@@ -2,6 +2,7 @@ import os
 import re
 
 from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLineEdit,
                                QListView, QListWidget, QListWidgetItem, QMenu, QMessageBox, QSizePolicy, QVBoxLayout,
                                QWidget)
@@ -132,14 +133,21 @@ def add_shortcut(parent, db, group="General"):
         bus.data_changed.emit()
 
 
+def remove_shortcut(parent, db, r):
+    if QMessageBox.question(parent, "Remove shortcut", f"Remove “{r['name']}” from Smart Tracker?\n"
+                            "The app, file or website itself is not touched.") == QMessageBox.Yes:
+        db.delete_shortcut(r["id"])
+        bus.data_changed.emit()
+
+
 def shortcut_menu(parent, db, r, pos):
-    """Right-click menu for one shortcut (Shortcuts page and widget panel)."""
+    """Right-click menu for one shortcut, wherever it is shown."""
     m = QMenu(parent)
     a_open = m.addAction(icons.icon("expand", C["muted"], 14), "Open")
     a_pin = m.addAction(icons.icon("dot", C["muted"], 14), "Unpin" if r["pinned"] else "Pin to widget")
     a_edit = m.addAction(icons.icon("edit", C["muted"], 14), "Edit")
     m.addSeparator()
-    a_del = m.addAction(icons.icon("trash", C["muted"], 14), "Delete")
+    a_del = m.addAction(icons.icon("trash", C["muted"], 14), "Remove")
     act = m.exec(pos)
     if act is None:
         return
@@ -154,9 +162,7 @@ def shortcut_menu(parent, db, r, pos):
             db.update_shortcut(r["id"], *d.values())
             bus.data_changed.emit()
     elif act == a_del:
-        if QMessageBox.question(parent, "Delete shortcut", f"Delete “{r['name']}”?") == QMessageBox.Yes:
-            db.delete_shortcut(r["id"])
-            bus.data_changed.emit()
+        remove_shortcut(parent, db, r)
 
 
 class ShortcutList(QListWidget):
@@ -214,16 +220,21 @@ class ShortcutsPage(QWidget):
         top.addStretch(1)
         top.addWidget(self.search)
         top.addWidget(self.group)
+        self.removing = text_button("Remove", "trash")
+        self.removing.setCheckable(True)
+        self.removing.toggled.connect(self.set_removing)
+        top.addWidget(self.removing)
         top.addWidget(add)
 
         self.list = ShortcutList()
-        self.list.launched.connect(lambda it: open_target(self, it.data(Qt.UserRole)["target"]))
+        self.list.launched.connect(self.on_click)
+        QShortcut(QKeySequence(QKeySequence.Delete), self.list, self.remove_selected, context=Qt.WidgetShortcut)
         self.list.dropped.connect(self.on_drop)
         self.list.customContextMenuRequested.connect(self.menu)
         self.empty = label("Add the files, folders and sites you open every day. "
                            "You can also drag them onto this page.", "muted", True)
-        hint = label("Click to open. Right-click to edit, pin or delete. Drag files, folders or links here to add them.",
-                     "caption")
+        self.hint = label("", "caption")
+        self.set_removing(False)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(32, 26, 32, 20)
@@ -231,7 +242,7 @@ class ShortcutsPage(QWidget):
         lay.addLayout(top)
         lay.addWidget(self.empty)
         lay.addWidget(self.list, 1)
-        lay.addWidget(hint)
+        lay.addWidget(self.hint)
 
         self.search.textChanged.connect(self.refresh)
         self.group.currentIndexChanged.connect(self.refresh)
@@ -257,6 +268,27 @@ class ShortcutsPage(QWidget):
             it.setSizeHint(QSize(142, 100))
             self.list.addItem(it)
         self.empty.setVisible(not rows and not self.search.text())
+
+    def set_removing(self, on):
+        self.removing.setText("Done" if on else "Remove")
+        self.hint.setText("Click a shortcut to remove it. Click Done when you have finished." if on else
+                          "Click to open. Right-click to edit, pin or remove. Drag files, folders or links here to add them.")
+
+    def on_click(self, item):
+        r = item.data(Qt.UserRole)
+        if self.removing.isChecked():
+            remove_shortcut(self, self.db, r)
+        else:
+            open_target(self, r["target"])
+
+    def remove_selected(self):
+        item = self.list.currentItem()
+        if item:
+            remove_shortcut(self, self.db, item.data(Qt.UserRole))
+
+    def hideEvent(self, e):
+        self.removing.setChecked(False)  # leaving the page ends removing
+        super().hideEvent(e)
 
     def _current_group(self):
         return self.group.currentText() if self.group.currentIndex() > 0 else "General"

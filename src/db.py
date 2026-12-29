@@ -24,6 +24,7 @@ DEFAULT_SETTINGS = {
     "focus_minutes": "25",
     "break_minutes": "5",
     "update_check": "1",
+    "site_logos": "1",
     "update_day": "",  # last day it looked
     "update_found": "",  # newest version seen
     "widget_layout": "",  # Smart shortcut settings, as JSON

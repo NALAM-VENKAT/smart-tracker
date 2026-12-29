@@ -142,6 +142,11 @@ def shortcut_icon(row, size=18):
     """Monochrome icon by type; real program icons are kept for apps."""
     global _provider
     kind = shortcut_kind(row["target"])
+    if kind == "globe":
+        import logos  # here because logos uses this module
+        found = logos.stored(row["target"])
+        if found:
+            return logos.icon(found, C["bg"])
     if kind == "app" and os.path.exists(row["target"]):
         _provider = _provider or QFileIconProvider()
         return _provider.icon(QFileInfo(row["target"]))
