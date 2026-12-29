@@ -179,7 +179,21 @@ class ShortcutPanel(QWidget):
 
     def add(self):
         key = self.filter.currentData() or ""
+        before = {r["id"] for r in self.db.shortcuts()}
         add_shortcut(self, self.db, key[6:] if key.startswith("group:") else "General")
+        new = next((r for r in self.db.shortcuts() if r["id"] not in before), None)
+        if new:
+            self.reveal(new["id"])
+
+    def reveal(self, shortcut_id):
+        """Turn to the page holding a shortcut, showing everything if the category would hide it."""
+        ids = [r["id"] for r in self.db.shortcuts() if matches_filter(r, self.filter.currentData())]
+        if shortcut_id not in ids:
+            self.db.set("shortcut_filter", "all")
+            self.filter.setCurrentIndex(self.filter.findData("all"))
+            ids = [r["id"] for r in self.db.shortcuts()]
+        self.page = ids.index(shortcut_id) // PER_PAGE
+        self.show_page()
 
     # -- position and motion
     def follow(self, rect):

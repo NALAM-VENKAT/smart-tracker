@@ -156,8 +156,11 @@ def add_shortcut(parent, db, group="General"):
 
 
 def remove_shortcut(parent, db, r):
-    if QMessageBox.question(parent, "Remove shortcut", f"Remove “{r['name']}” from Smart Tracker?\n"
-                            "The app, file or website itself is not touched.") == QMessageBox.Yes:
+    box = QMessageBox(QMessageBox.Question, "Remove shortcut", f"Remove “{r['name']}” from Smart Tracker?\n"
+                      "The app, file or website itself is not touched.", QMessageBox.Yes | QMessageBox.No, parent)
+    box.setTextFormat(Qt.PlainText)
+    place_below(box, parent)
+    if box.exec() == QMessageBox.Yes:
         db.delete_shortcut(r["id"])
         bus.data_changed.emit()
 
@@ -180,6 +183,7 @@ def shortcut_menu(parent, db, r, pos):
         bus.data_changed.emit()
     elif act == a_edit:
         d = ShortcutDialog(db, row=r, parent=parent)
+        place_below(d, parent)
         if d.exec():
             db.update_shortcut(r["id"], *d.values())
             bus.data_changed.emit()

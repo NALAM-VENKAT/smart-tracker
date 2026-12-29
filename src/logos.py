@@ -136,7 +136,10 @@ class Fetcher(QObject):
         if step == "page":
             links = IconLinks()
             links.feed(data.decode("utf-8", "replace"))
-            url = urljoin(reply.url().toString(), links.found[0]) if links.found else ""
+            try:
+                url = urljoin(reply.url().toString(), links.found[0]) if links.found else ""
+            except ValueError:  # the page names an address that isn't one
+                url = ""
             if url.lower().startswith(("http://", "https://")):
                 self.get(address, url, "named")
             return

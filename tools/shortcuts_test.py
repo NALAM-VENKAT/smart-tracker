@@ -106,10 +106,53 @@ assert not d.frameGeometry().intersects(widget.shortcuts.frameGeometry()), (d.fr
 assert d.frameGeometry().top() > widget.shortcuts.frameGeometry().bottom()
 d.close()
 
+# 1. a shortcut added from the grid is on screen afterwards, whatever the filter and page were
+import shortcut_panel
+from page_shortcuts import ShortcutDialog as Form
+
+panel = widget.shortcuts
+for i in range(9):
+    db.add_shortcut(f"Site {i}", f"https://s{i}.invalid", "General", 0)
+db.set("site_logos", "0")
+db.set("shortcut_filter", "folder")
+bus.data_changed.emit()
+exec_was = Form.exec
+Form.exec = lambda self: (self.target.setText("zz-last.invalid"), self.kind.index, self.name.setText("Zz last"), 1)[-1]
+panel.add()
+Form.exec = exec_was
+names = [panel.grid.itemAt(i).widget().toolTip() for i in range(panel.grid.count())]
+assert any("Zz last" in n for n in names), ("added shortcut not shown", panel.filter.currentText(), panel.pages.text())
+
+# 2. the edit, remove and income windows of the widget are also in front
+import income
+import page_shortcuts
+
+seen = []
+box_exec, dialog_exec = QMessageBox.exec, Form.exec
+QMessageBox.exec = lambda self: seen.append(bool(self.windowFlags() & Qt.WindowStaysOnTopHint)) or QMessageBox.No
+page_shortcuts.remove_shortcut(widget, db, db.shortcuts()[0])
+income_exec = income.IncomeDialog.exec
+income.IncomeDialog.exec = lambda self: seen.append(bool(self.windowFlags() & Qt.WindowStaysOnTopHint)) or 0
+income.add_income(db, widget)
+QMessageBox.exec, income.IncomeDialog.exec = box_exec, income_exec
+assert seen == [True, True], ("window can hide behind the widget", seen)
+
+# 3. a page naming a broken icon address is ignored, not an error
+odd = server({"/": b'<link rel="icon" href="http://[broken">'})
+db.set("site_logos", "1")
+db.add_shortcut("Odd", odd, "General", 0)
+fetcher.check()
+wait(1000)
+assert not errors, errors
+for r in db.shortcuts()[:]:
+    if r["name"] not in ("Plain", "Named", "Bare"):
+        db.delete_shortcut(r["id"])
+bus.data_changed.emit()
+
 opened = []
 common.QDesktopServices.openUrl = lambda u: opened.append(u) or True
 answer = [QMessageBox.No]
-QMessageBox.question = lambda *a: answer[0]
+QMessageBox.exec = lambda self: answer[0]
 page.removing.setChecked(True)
 assert page.removing.text() == "Done"
 page.on_click(page.list.item(0))

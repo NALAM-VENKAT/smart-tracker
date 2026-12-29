@@ -48,6 +48,8 @@ class IncomeDialog(QDialog):
 
 def add_income(db, parent):
     d = IncomeDialog(db, parent=parent)
+    from page_shortcuts import place_below  # here to keep the import order simple
+    place_below(d, parent)
     if d.exec():
         db.add_income(*d.values())
         bus.data_changed.emit()
