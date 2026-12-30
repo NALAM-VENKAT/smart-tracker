@@ -18,11 +18,29 @@ The videos have on-screen text and no sound.
   was understood before you press Enter.
 - **Timers**: Pomodoro (25 min focus and 5 min break, or your own times) and a stopwatch.
 - **Shortcuts**: sites, apps, files and folders. The grid button on the widget slides out a 4 x 2 panel with a
-  category dropdown.
+  category dropdown. Websites and apps show their own logos.
 - **Smart shortcut settings**: choose what the floating widget shows, in what order, and how much of its height each
   part gets.
 - **Appearance**: 18 themes ("Developer's choice" plus the familiar Visual Studio Code ones), and your own fonts from
   a `.zip` font pack or `.ttf`, `.otf` and `.ttc` files.
+
+## New since 1.0.0
+These are in the source code here. The download on the Releases page is still 1.0.0, so build the app yourself to get
+them.
+- **Website logos** instead of a plain globe, downloaded once and kept on your PC. Dark logos get a light backing on a
+  dark theme.
+- **Easier removing**: a Remove button on the Shortcuts page, the Delete key, and right-click on pinned shortcuts in the
+  widget and Overview. The app, file or website itself is not touched.
+- **Windows stay in front**: New shortcut, edit, remove and add income windows open in front of the widget, below it
+  when there is room.
+- A shortcut added from the grid is shown straight away, even if it belongs on another page or category.
+
+## Add shortcuts
+- **A website**: click Add shortcut, choose Website and type the address.
+- **A program**: click Add shortcut, choose File or app and pick its `.exe`, or drag its desktop icon onto the
+  Shortcuts page.
+- **A Microsoft Store app**: press Win + R, run `shell:AppsFolder`, drag the app to your desktop, then drag that
+  shortcut onto the Shortcuts page. Keep the shortcut file, because Smart Tracker opens the app through it.
 
 ![Shortcut panel](docs/shortcuts.png)
 ![Appearance](docs/appearance.png)
@@ -57,6 +75,7 @@ python tools\layout_test.py out
 python tools\bugs_test.py out
 python tools\features_test.py out
 python tools\sidebar_test.py out
+python tools\shortcuts_test.py out
 ```
 
 ## Layout
