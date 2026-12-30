@@ -1,11 +1,12 @@
-"""The shortcut panel that slides out sideways from the floating widget: a 4 x 2 grid with a category filter."""
+"""The shortcut panel that opens diagonally beside the floating widget: a 4 x 2 grid with a category filter."""
 from PySide6.QtCore import QPoint, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen
+from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QToolButton, QVBoxLayout, QWidget
 
 import transitions
 from common import bus, matches_filter, open_target, plain, shortcut_filters, shortcut_icon
 from components import clear_layout, icon_button, label, text_button
+from morph import SHOW_MS, SMALL, mix
 from page_shortcuts import add_shortcut, shortcut_menu
 from theme import C
 
@@ -17,11 +18,11 @@ PAD = 12
 WIDTH = PAD * 2 + TILE.width() * COLS + SPACE * (COLS - 1)
 HEIGHT = PAD * 2 + 32 + 10 + TILE.height() * ROWS + SPACE * (ROWS - 1)
 GAP = 8  # between the widget and the panel
-SLIDE_MS = 280
 
 
 class Card(QWidget):
-    """The visible panel. It slides inside a window that stays the same size, which keeps the motion smooth."""
+    """The visible panel. While it opens or closes, a picture of it is drawn instead, in a window that stays the
+    same size, which keeps the motion smooth."""
 
     def __init__(self, parent):
         super().__init__(parent)
@@ -51,7 +52,8 @@ class ShortcutPanel(QWidget):
         self.db = db
         self.page = 0
         self.on_right = True
-        self.shown = 0.0  # 0 = tucked behind the widget, 1 = fully out
+        self.shown = 0.0  # 0 = closed, 1 = fully open
+        self.pic = None  # drawn in place of the card while it moves
         self.is_open = False
         self.anim = None
 
@@ -206,11 +208,27 @@ class ShortcutPanel(QWidget):
         x = max(a.left(), min(x, a.right() + 1 - WIDTH))
         y = max(a.top(), min(rect.top(), a.bottom() - 7 - HEIGHT))
         self.move(x, y)
-        self._place_card()
 
-    def _place_card(self):
-        hidden = round((1 - self.shown) * WIDTH)
-        self.card.move(QPoint(-hidden if self.on_right else hidden, 0))
+    def picture(self):
+        """The card as it looks now, on a see-through background."""
+        ratio = self.devicePixelRatioF()
+        pm = QPixmap(self.card.size() * ratio)
+        pm.setDevicePixelRatio(ratio)
+        pm.fill(Qt.transparent)
+        self.card.render(pm, QPoint(), QRegion(), QWidget.DrawChildren)
+        return pm
+
+    def box(self):
+        """Where the moving picture is: it grows from the top corner next to the widget, like the widget itself."""
+        s = mix(SMALL, 1.0, self.shown)
+        return QRectF(0 if self.on_right else WIDTH * (1 - s), 0, WIDTH * s, HEIGHT * s)
+
+    def paintEvent(self, _):
+        if self.pic:
+            p = QPainter(self)
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            p.setOpacity(self.shown)
+            p.drawPixmap(self.box(), self.pic, QRectF(self.pic.rect()))
 
     def slide(self, out):
         """Open or close. Asking for the other direction part-way turns it round."""
@@ -223,20 +241,26 @@ class ShortcutPanel(QWidget):
         start, goal = self.shown, float(out)
 
         def step(t):
-            self.shown = start + (goal - start) * t
-            self._place_card()
+            self.shown = mix(start, goal, t)
+            self.update()
 
         def done():
             self.anim = None
+            self.pic = None
+            self.card.show()
+            self.update()
             if not self.is_open:
                 self.hide()
 
+        animate = transitions.ENABLED and (out or self.isVisible())
+        if animate:
+            self.pic = self.picture()
+            self.card.hide()
         if out:
-            self._place_card()
             self.show()
             self.raise_()
-        if transitions.ENABLED and self.isVisible():
-            self.anim = transitions.animation(self, SLIDE_MS, step, done)
+        if animate:
+            self.anim = transitions.animation(self, SHOW_MS, step, done)
         else:
             step(1.0)
             done()

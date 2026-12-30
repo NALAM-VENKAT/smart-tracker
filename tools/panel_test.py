@@ -22,7 +22,12 @@ area = app.primaryScreen().availableGeometry()
 assert not sp.isVisible(), "panel open without being asked"
 f.b_sc.click()
 wait(120)
-assert sp.isVisible() and sp.anim and 0 < sp.shown < 1, "panel does not slide"
+assert sp.isVisible() and sp.anim and 0 < sp.shown < 1, "panel does not move"
+box = sp.box()
+assert 0.55 * sp.width() < box.width() < sp.width() and 0.55 * sp.height() < box.height() < sp.height(), box
+assert box.top() == 0 and (box.left() == 0 if sp.on_right else box.right() == sp.width()), "wrong corner"
+assert sp.pic and not sp.card.isVisible()
+sp.grab().save(str(out / "panel_opening.png"))
 wait(500)
 assert sp.shown == 1.0 and sp.card.x() == 0 and d.get("widget_shortcuts") == "1"
 

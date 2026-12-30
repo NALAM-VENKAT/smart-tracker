@@ -17,8 +17,8 @@ The videos have on-screen text and no sound.
 - **Quick add**: type `120 lunch` or `call mom tomorrow 5pm` on the Overview page or the widget. It shows how the line
   was understood before you press Enter.
 - **Timers**: Pomodoro (25 min focus and 5 min break, or your own times) and a stopwatch.
-- **Shortcuts**: sites, apps, files and folders. The grid button on the widget slides out a 4 x 2 panel with a
-  category dropdown. Websites and apps show their own logos.
+- **Shortcuts**: sites, apps, files and folders. The grid button on the widget opens a 4 x 2 panel with a
+  category dropdown, growing diagonally like the widget. Websites and apps show their own logos.
 - **Smart shortcut settings**: choose what the floating widget shows, in what order, and how much of its height each
   part gets.
 - **Appearance**: 18 themes ("Developer's choice" plus the familiar Visual Studio Code ones), and your own fonts from
